@@ -410,22 +410,30 @@ class MainActivity : Activity() {
         String.format(Locale.US, "%,.2f", value).removeSuffix(".00")
 
     private fun saveToDownloads(source: File) {
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, source.name)
-            put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
-            put(
-                MediaStore.Downloads.RELATIVE_PATH,
-                Environment.DIRECTORY_DOWNLOADS + "/BadalpurHisab"
-            )
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, source.name)
+                put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                put(
+                    MediaStore.Downloads.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/BadalpurHisab"
+                )
+            }
+            val destination = contentResolver.insert(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                values
+            ) ?: throw IllegalStateException("Downloads ফোল্ডারে PDF তৈরি করা যায়নি")
+            contentResolver.openOutputStream(destination)?.use { output ->
+                source.inputStream().use { input -> input.copyTo(output) }
+            } ?: throw IllegalStateException("PDF ফাইলে লেখা যায়নি")
+            toast("PDF Downloads/BadalpurHisab ফোল্ডারে সেভ হয়েছে")
+        } else {
+            val directory = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
+                ?: throw IllegalStateException("Documents ফোল্ডার পাওয়া যায়নি")
+            val destination = File(directory, source.name)
+            source.copyTo(destination, overwrite = true)
+            toast("PDF অ্যাপের Documents ফোল্ডারে সেভ হয়েছে")
         }
-        val destination = contentResolver.insert(
-            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-            values
-        ) ?: throw IllegalStateException("Downloads ফোল্ডারে PDF তৈরি করা যায়নি")
-        contentResolver.openOutputStream(destination)?.use { output ->
-            source.inputStream().use { input -> input.copyTo(output) }
-        } ?: throw IllegalStateException("PDF ফাইলে লেখা যায়নি")
-        toast("PDF Downloads/BadalpurHisab ফোল্ডারে সেভ হয়েছে")
     }
 
     private fun sharePdf(file: File) {
