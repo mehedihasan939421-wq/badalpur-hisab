@@ -109,7 +109,6 @@ class MainActivity : Activity() {
         renderTable()
 
         monthSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            private var ignoreInitialSelection = true
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
             override fun onItemSelected(
                 parent: android.widget.AdapterView<*>?,
@@ -117,10 +116,6 @@ class MainActivity : Activity() {
                 position: Int,
                 id: Long
             ) {
-                if (ignoreInitialSelection) {
-                    ignoreInitialSelection = false
-                    return
-                }
                 if (position == activeMonthIndex) return
                 collectVisibleData()
                 saveLedger()
