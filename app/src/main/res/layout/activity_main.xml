@@ -108,36 +108,16 @@
             android:textSize="17sp"
             android:textStyle="bold" />
 
-        <LinearLayout
+        <Button
+            android:id="@+id/btnAddRow"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="2dp">
-
-            <Button
-                android:id="@+id/btnAddRow"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:layout_marginEnd="7dp"
-                android:background="@drawable/bg_outline_button"
-                android:text="+ সারি"
-                android:textAllCaps="false"
-                android:textColor="#171717"
-                android:textSize="16sp" />
-
-            <Button
-                android:id="@+id/btnAddColumn"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:layout_marginStart="7dp"
-                android:background="@drawable/bg_outline_button"
-                android:text="+ কলাম"
-                android:textAllCaps="false"
-                android:textColor="#171717"
-                android:textSize="16sp" />
-        </LinearLayout>
+            android:layout_height="48dp"
+            android:layout_marginTop="2dp"
+            android:background="@drawable/bg_outline_button"
+            android:text="+ সারি যোগ করুন"
+            android:textAllCaps="false"
+            android:textColor="#171717"
+            android:textSize="16sp" />
 
         <Button
             android:id="@+id/btnSave"
