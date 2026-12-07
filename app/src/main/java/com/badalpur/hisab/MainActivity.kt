@@ -5,10 +5,10 @@ import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.ContentValues
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.pdf.PdfDocument
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -104,19 +104,19 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btnPdf).setOnClickListener {
             collectVisibleData()
             try {
-                val file = createPdf()
-                saveToDownloads(file)
+                val file = createPng()
+                savePngToDownloads(file)
             } catch (error: Exception) {
-                toast("PDF তৈরি করা যায়নি: ${error.localizedMessage ?: "অজানা সমস্যা"}")
+                toast("PNG ছবি তৈরি করা যায়নি: ${error.localizedMessage ?: "অজানা সমস্যা"}")
             }
         }
 
         findViewById<Button>(R.id.btnShare).setOnClickListener {
             collectVisibleData()
             try {
-                sharePdf(createPdf())
+                sharePng(createPng())
             } catch (error: Exception) {
-                toast("PDF শেয়ার করা যায়নি: ${error.localizedMessage ?: "অজানা সমস্যা"}")
+                toast("PNG ছবি শেয়ার করা যায়নি: ${error.localizedMessage ?: "অজানা সমস্যা"}")
             }
         }
 
@@ -468,23 +468,40 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun createPdf(): File {
-        // PDF canvas units are points; 25.5 points is approximately 9 mm.
-        val landscape = columns.size > 4
-        val pageWidth = if (landscape) 842 else 595
-        val pageHeight = if (landscape) 595 else 842
+    private fun createPng(): File {
+        // One tall PNG keeps the complete monthly ledger in a single image.
+        // Layout uses A4-like proportions and a 9 mm logical margin.
+        val logicalWidth = 595
         val margin = 25.5f
-        val contentWidth = pageWidth - margin * 2f
+        val contentWidth = logicalWidth - margin * 2f
         val titleArea = 88f
         val headerHeight = 54f
         val rowHeight = 46f
-        val footerReserve = 42f
-        val rowsPerPage = ((pageHeight - margin - titleArea - headerHeight - footerReserve) / rowHeight)
-            .toInt().coerceAtLeast(1)
-        val pageCount = ((rows.size.coerceAtLeast(1) + rowsPerPage - 1) / rowsPerPage)
-        val columnCount = columns.size.coerceAtLeast(1)
-        val columnWidth = contentWidth / columnCount
-        val document = PdfDocument()
+        val footerReserve = 48f
+        val logicalHeight = (
+            margin + titleArea + headerHeight +
+                rows.size * rowHeight + footerReserve + margin
+            ).toInt().coerceAtLeast(360)
+
+        val imageWidth = 1600
+        val scale = imageWidth.toFloat() / logicalWidth
+        val imageHeight = (logicalHeight * scale).toInt()
+        val maxImageHeight = 12000
+        if (imageHeight > maxImageHeight) {
+            throw IllegalStateException(
+                "এই মাসে অনেক বেশি সারি আছে। PNG তৈরি করতে সারিগুলো কয়েকটি ভাগে কমিয়ে নিন।"
+            )
+        }
+
+        val bitmap = Bitmap.createBitmap(
+            imageWidth,
+            imageHeight,
+            Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(0xFFFFFFFF.toInt())
+        canvas.save()
+        canvas.scale(scale, scale)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF111111.toInt()
@@ -525,107 +542,86 @@ class MainActivity : Activity() {
             textAlign = Paint.Align.CENTER
         }
 
+        val columnCount = columns.size.coerceAtLeast(1)
+        val columnWidth = contentWidth / columnCount
         val amountColumn = amountColumnIndex()
         val total = if (amountColumn >= 0) {
             rows.sumOf { parseAmount(it.getOrElse(amountColumn) { "" }) }
         } else 0.0
 
-        for (pageIndex in 0 until pageCount) {
-            val page = document.startPage(
-                PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
-            )
-            val canvas = page.canvas
-            canvas.drawText(
-                "বদলপুর কান্দাপাড়া সমাজসেবক সংগঠন",
-                pageWidth / 2f,
-                margin + 17f,
-                titlePaint
-            )
-            val yearText = "${toBanglaDigits(activeYear)} ইং"
-            canvas.drawText(
-                "${months[activeMonthIndex]}  $yearText",
-                pageWidth / 2f,
-                margin + 39f,
-                subTitlePaint
-            )
-            if (pageCount > 1) {
-                canvas.drawText(
-                    "পৃষ্ঠা ${toBanglaDigits((pageIndex + 1).toString())} / ${toBanglaDigits(pageCount.toString())}",
-                    pageWidth / 2f,
-                    margin + 56f,
-                    subTitlePaint
-                )
-            }
+        canvas.drawText(
+            "বদলপুর কান্দাপাড়া সমাজসেবক সংগঠন",
+            logicalWidth / 2f,
+            margin + 17f,
+            titlePaint
+        )
+        canvas.drawText(
+            "${months[activeMonthIndex]}  ${toBanglaDigits(activeYear)} ইং",
+            logicalWidth / 2f,
+            margin + 39f,
+            subTitlePaint
+        )
 
-            var y = margin + titleArea
-            canvas.drawRect(margin, y, pageWidth - margin, y + headerHeight, headerFill)
+        var y = margin + titleArea
+        canvas.drawRect(margin, y, logicalWidth - margin, y + headerHeight, headerFill)
+        for (columnIndex in columns.indices) {
+            val left = margin + columnIndex * columnWidth
+            canvas.drawRect(
+                android.graphics.RectF(left, y, left + columnWidth, y + headerHeight),
+                borderPaint
+            )
+            drawSingleLineFit(
+                canvas,
+                columns[columnIndex],
+                left + columnWidth / 2f,
+                y + headerHeight / 2f,
+                columnWidth - 12f,
+                headerPaint,
+                minTextSize = 8f
+            )
+        }
+        y += headerHeight
+
+        rows.forEach { values ->
             for (columnIndex in columns.indices) {
                 val left = margin + columnIndex * columnWidth
-                val rect = android.graphics.RectF(left, y, left + columnWidth, y + headerHeight)
-                canvas.drawRect(rect, borderPaint)
+                canvas.drawRect(
+                    android.graphics.RectF(left, y, left + columnWidth, y + rowHeight),
+                    borderPaint
+                )
                 drawSingleLineFit(
                     canvas,
-                    columns[columnIndex],
+                    values.getOrElse(columnIndex) { "" },
                     left + columnWidth / 2f,
-                    y + headerHeight / 2f,
+                    y + rowHeight / 2f,
                     columnWidth - 12f,
-                    headerPaint,
+                    bodyPaint,
                     minTextSize = 8f
                 )
             }
-            y += headerHeight
-
-            val firstRow = pageIndex * rowsPerPage
-            val lastRow = minOf(firstRow + rowsPerPage, rows.size)
-            if (rows.isEmpty()) {
-                canvas.drawRect(margin, y, pageWidth - margin, y + rowHeight, borderPaint)
-            } else {
-                for (rowIndex in firstRow until lastRow) {
-                    val values = rows[rowIndex]
-                    for (columnIndex in columns.indices) {
-                        val left = margin + columnIndex * columnWidth
-                        canvas.drawRect(
-                            left,
-                            y,
-                            left + columnWidth,
-                            y + rowHeight,
-                            borderPaint
-                        )
-                        drawSingleLineFit(
-                            canvas,
-                            values.getOrElse(columnIndex) { "" },
-                            left + columnWidth / 2f,
-                            y + rowHeight / 2f,
-                            columnWidth - 12f,
-                            bodyPaint,
-                            minTextSize = 8f
-                        )
-                    }
-                    y += rowHeight
-                }
-            }
-
-            if (pageIndex == pageCount - 1) {
-                val totalLabel = "মোট টাকা: ${toBanglaDigits(formatAmount(total))} টাকা"
-                val totalY = minOf(y + 22f, pageHeight - margin - 5f)
-                canvas.drawText(totalLabel, pageWidth / 2f, totalY, totalPaint)
-            }
-            document.finishPage(page)
+            y += rowHeight
         }
+
+        val totalLabel = "মোট টাকা: ${toBanglaDigits(formatAmount(total))} টাকা"
+        canvas.drawText(totalLabel, logicalWidth / 2f, y + 24f, totalPaint)
+        canvas.restore()
 
         val reportDirectory = File(cacheDir, "reports").apply { mkdirs() }
         val file = File(
             reportDirectory,
-            "Badalpur-Hisab-$activeYear-${activeMonthIndex + 1}-${System.currentTimeMillis()}.pdf"
+            "Badalpur-Hisab-$activeYear-${activeMonthIndex + 1}-${System.currentTimeMillis()}.png"
         )
-        FileOutputStream(file).use { document.writeTo(it) }
-        document.close()
+        FileOutputStream(file).use { output ->
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                throw IllegalStateException("PNG ফাইল লেখা যায়নি")
+            }
+        }
+        bitmap.recycle()
         return file
     }
 
-    // Keep every cell value on one centered line. Reduce the font size first;
-    // if a very long value still cannot fit, compress its horizontal scale so
-    // the complete text remains visible without wrapping or clipping.
+    // Keep every cell value on one centered line. Reduce font size first;
+    // compress horizontal scale only when a very long value still cannot fit.
     private fun drawSingleLineFit(
         canvas: Canvas,
         rawText: String,
@@ -686,11 +682,11 @@ class MainActivity : Activity() {
         }.joinToString("")
     }
 
-    private fun saveToDownloads(source: File) {
+    private fun savePngToDownloads(source: File) {
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, source.name)
-                put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                put(MediaStore.Downloads.MIME_TYPE, "image/png")
                 put(
                     MediaStore.Downloads.RELATIVE_PATH,
                     Environment.DIRECTORY_DOWNLOADS + "/BadalpurHisab"
@@ -699,34 +695,34 @@ class MainActivity : Activity() {
             val destination = contentResolver.insert(
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                 values
-            ) ?: throw IllegalStateException("Downloads ফোল্ডারে PDF তৈরি করা যায়নি")
+            ) ?: throw IllegalStateException("Downloads ফোল্ডারে PNG তৈরি করা যায়নি")
 
             contentResolver.openOutputStream(destination)?.use { output ->
                 source.inputStream().use { input -> input.copyTo(output) }
-            } ?: throw IllegalStateException("PDF ফাইলে লেখা যায়নি")
+            } ?: throw IllegalStateException("PNG ফাইলে লেখা যায়নি")
 
-            toast("PDF Downloads/BadalpurHisab ফোল্ডারে সেভ হয়েছে")
+            toast("PNG ছবি Downloads/BadalpurHisab ফোল্ডারে সেভ হয়েছে")
         } else {
-            val directory = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
-                ?: throw IllegalStateException("Documents ফোল্ডার পাওয়া যায়নি")
+            val directory = getExternalFilesDir(Environment.DIRECTORY_PICTURES)
+                ?: throw IllegalStateException("Pictures ফোল্ডার পাওয়া যায়নি")
             val destination = File(directory, source.name)
             source.copyTo(destination, overwrite = true)
-            toast("PDF অ্যাপের Documents ফোল্ডারে সেভ হয়েছে")
+            toast("PNG ছবি অ্যাপের Pictures ফোল্ডারে সেভ হয়েছে")
         }
     }
 
-    private fun sharePdf(file: File) {
+    private fun sharePng(file: File) {
         val uri: Uri = FileProvider.getUriForFile(
             this,
             "$packageName.fileprovider",
             file
         )
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
+            type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startActivity(Intent.createChooser(shareIntent, "PDF শেয়ার করুন"))
+        startActivity(Intent.createChooser(shareIntent, "PNG ছবি শেয়ার করুন"))
     }
 
     private fun dp(value: Int): Int =
