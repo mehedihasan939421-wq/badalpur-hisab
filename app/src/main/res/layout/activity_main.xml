@@ -8,95 +8,177 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="10dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="20dp">
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
             android:text="বদলপুর কান্দাপাড়া সমাজসেবক সংগঠন"
             android:textColor="#171717"
-            android:textSize="22sp"
+            android:textSize="20sp"
             android:textStyle="bold"
-            android:paddingBottom="16dp" />
+            android:paddingBottom="14dp" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical">
-            <Spinner
-                android:id="@+id/spMonth"
+
+            <FrameLayout
                 android:layout_width="0dp"
-                android:layout_height="52dp"
-                android:layout_weight="1" />
-            <EditText
-                android:id="@+id/etYear"
-                android:layout_width="110dp"
-                android:layout_height="52dp"
-                android:hint="সন"
-                android:inputType="number"
-                android:singleLine="true"
-                android:padding="10dp"
-                android:textColor="#171717"
-                android:textSize="16sp" />
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="7dp">
+                <Spinner
+                    android:id="@+id/spMonth"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_selector_box"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="34dp"
+                    android:spinnerMode="dropdown" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="end|center_vertical"
+                    android:gravity="center"
+                    android:paddingEnd="12dp"
+                    android:text="⌄"
+                    android:textColor="#111111"
+                    android:textSize="24sp"
+                    android:clickable="false"
+                    android:focusable="false" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginStart="7dp">
+                <Spinner
+                    android:id="@+id/spYear"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_selector_box"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="34dp"
+                    android:spinnerMode="dropdown" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="end|center_vertical"
+                    android:gravity="center"
+                    android:paddingEnd="12dp"
+                    android:text="⌄"
+                    android:textColor="#111111"
+                    android:textSize="24sp"
+                    android:clickable="false"
+                    android:focusable="false" />
+            </FrameLayout>
         </LinearLayout>
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="সনের শেষে ইং যুক্ত হবে"
-            android:textColor="#555555"
-            android:textSize="13sp"
-            android:paddingBottom="12dp" />
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <Button
-                android:id="@+id/btnAddColumn"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="কলাম যোগ" />
-            <Button
-                android:id="@+id/btnAddRow"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="সারি যোগ" />
-        </LinearLayout>
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <Button
-                android:id="@+id/btnSave"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="সেভ করুন" />
-            <Button
-                android:id="@+id/btnPdf"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="PDF ডাউনলোড" />
-        </LinearLayout>
-        <Button
-            android:id="@+id/btnShare"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="PDF শেয়ার করুন" />
+
         <HorizontalScrollView
+            android:id="@+id/tableScroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
             android:fillViewport="false"
             android:scrollbars="horizontal">
             <LinearLayout
                 android:id="@+id/tableContainer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingTop="8dp"
-                android:paddingBottom="16dp" />
+                android:orientation="vertical" />
         </HorizontalScrollView>
+
+        <TextView
+            android:id="@+id/tvTotalAmount"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end|center_vertical"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp"
+            android:text="মোট টাকা: ০ টাকা"
+            android:textColor="#171717"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="2dp">
+
+            <Button
+                android:id="@+id/btnAddRow"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="7dp"
+                android:background="@drawable/bg_outline_button"
+                android:text="+ সারি"
+                android:textAllCaps="false"
+                android:textColor="#171717"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btnAddColumn"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginStart="7dp"
+                android:background="@drawable/bg_outline_button"
+                android:text="+ কলাম"
+                android:textAllCaps="false"
+                android:textColor="#171717"
+                android:textSize="16sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnSave"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="9dp"
+            android:background="@drawable/bg_primary_button"
+            android:text="সেভ করুন"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="9dp">
+
+            <Button
+                android:id="@+id/btnPdf"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="7dp"
+                android:background="@drawable/bg_primary_button"
+                android:text="PDF ডাউনলোড"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btnShare"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:layout_marginStart="7dp"
+                android:background="@drawable/bg_primary_button"
+                android:text="PDF শেয়ার"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>
