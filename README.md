@@ -25,6 +25,9 @@
 - টাকার পরিমাণ/টাকা নামে কলাম থাকলে PDF-এ সর্বমোট হিসাব
 
 ## Build
+
+GitHub Actions workflow: `.github/workflows/android-build.yml`. If a run reports `startup_failure` with no jobs, the runner did not start; this is distinct from a Kotlin/Gradle compile failure. Retry from the Actions page after GitHub-hosted runner availability returns.
+
 Android Studio-তে repository খুলে Gradle Sync করুন এবং app রান করুন।
 
 ## গুরুত্বপূর্ণ সীমাবদ্ধতা
