@@ -1,6 +1,7 @@
 package com.badalpur.hisab
 
 import android.app.Activity
+import android.app.DatePickerDialog
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Canvas
@@ -31,6 +32,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import java.util.Calendar
 
 class MainActivity : Activity() {
     private val months = listOf(
@@ -88,7 +90,7 @@ class MainActivity : Activity() {
 
         findViewById<Button>(R.id.btnAddRow).setOnClickListener {
             collectVisibleData()
-            rows.add(MutableList(columns.size) { "" })
+            rows.add(newBlankRow())
             renderTable()
         }
 
@@ -247,6 +249,13 @@ class MainActivity : Activity() {
                     override fun afterTextChanged(s: Editable?) = Unit
                 })
 
+                if (columnIndex == dateColumnIndex()) {
+                    field.inputType = InputType.TYPE_NULL
+                    field.isFocusable = false
+                    field.isFocusableInTouchMode = false
+                    field.setOnClickListener { showDatePicker(field) }
+                }
+
                 inputs.add(field)
                 rowLayout.addView(
                     field,
@@ -271,9 +280,64 @@ class MainActivity : Activity() {
         }
 
     private fun addBlankRows(count: Int = 5) {
-        repeat(count) {
-            rows.add(MutableList(columns.size) { "" })
+        repeat(count) { index ->
+            rows.add(newBlankRow(withDate = index == 0))
         }
+    }
+
+    private fun dateColumnIndex(): Int = columns.indexOfFirst {
+        it.contains("তারিখ")
+    }
+
+    private fun newBlankRow(withDate: Boolean = true): MutableList<String> {
+        val values = MutableList(columns.size) { "" }
+        val dateIndex = dateColumnIndex()
+        if (withDate && dateIndex >= 0) {
+            values[dateIndex] = formatBanglaDate(Calendar.getInstance())
+        }
+        return values
+    }
+
+    private fun formatBanglaDate(calendar: Calendar): String {
+        val day = calendar.get(Calendar.DAY_OF_MONTH).toString().padStart(2, '0')
+        val month = (calendar.get(Calendar.MONTH) + 1).toString().padStart(2, '0')
+        val year = calendar.get(Calendar.YEAR).toString()
+        return toBanglaDigits("$day/$month/$year")
+    }
+
+    private fun showDatePicker(field: EditText) {
+        val calendar = Calendar.getInstance()
+        val normalized = field.text.toString().map { character ->
+            when {
+                character in '০'..'৯' -> ('0'.code + character.code - '০'.code).toChar()
+                character in '٠'..'٩' -> ('0'.code + character.code - '٠'.code).toChar()
+                else -> character
+            }
+        }.joinToString("")
+        val parts = normalized.split("/", "-", ".")
+        if (parts.size == 3) {
+            val day = parts[0].toIntOrNull()
+            val month = parts[1].toIntOrNull()
+            val year = parts[2].toIntOrNull()
+            if (day != null && month != null && year != null &&
+                month in 1..12 && day in 1..31 && year in 1900..2100
+            ) {
+                calendar.set(year, month - 1, day)
+            }
+        }
+
+        DatePickerDialog(
+            this,
+            { _, year, month, day ->
+                val selected = Calendar.getInstance().apply {
+                    set(year, month, day)
+                }
+                field.setText(formatBanglaDate(selected))
+            },
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH),
+            calendar.get(Calendar.DAY_OF_MONTH)
+        ).show()
     }
 
     private fun collectVisibleData() {
@@ -384,10 +448,12 @@ class MainActivity : Activity() {
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF111111.toInt()
             textSize = if (columns.size > 5) 7f else 8.5f
+            textAlign = Paint.Align.CENTER
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         }
         val boldPaint = Paint(bodyPaint).apply {
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
         }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFBDBDBD.toInt()
@@ -402,6 +468,7 @@ class MainActivity : Activity() {
             color = 0xFF111111.toInt()
             textSize = 11f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
         }
 
         val amountColumn = amountColumnIndex()
@@ -446,7 +513,7 @@ class MainActivity : Activity() {
                 drawWrappedText(
                     canvas,
                     columns[columnIndex],
-                    left + 4f,
+                    left + columnWidth / 2f,
                     y + 13f,
                     columnWidth - 8f,
                     headerHeight - 6f,
@@ -475,7 +542,7 @@ class MainActivity : Activity() {
                         drawWrappedText(
                             canvas,
                             values.getOrElse(columnIndex) { "" },
-                            left + 4f,
+                            left + columnWidth / 2f,
                             y + 13f,
                             columnWidth - 8f,
                             rowHeight - 5f,
@@ -490,7 +557,7 @@ class MainActivity : Activity() {
             if (pageIndex == pageCount - 1) {
                 val totalLabel = "মোট টাকা: ${toBanglaDigits(formatAmount(total))} টাকা"
                 val totalY = minOf(y + 23f, pageHeight - margin - 4f)
-                canvas.drawText(totalLabel, margin, totalY, totalPaint)
+                canvas.drawText(totalLabel, pageWidth / 2f, totalY, totalPaint)
             }
             document.finishPage(page)
         }
