@@ -38,6 +38,8 @@ class MainActivity : Activity() {
     private val rowInputs = mutableListOf<MutableList<EditText>>()
     private var columns = mutableListOf("তারিখ", "নাম", "টাকার পরিমাণ", "বিকাশ শেষের ৪ সংখ্যা")
     private var rows = mutableListOf<MutableList<String>>()
+    private var activeMonthIndex = 0
+    private var activeYear = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,6 +55,9 @@ class MainActivity : Activity() {
             months
         )
         yearInput.setText(java.text.SimpleDateFormat("yyyy", Locale.US).format(java.util.Date()))
+        monthSpinner.setSelection(java.util.Calendar.getInstance().get(java.util.Calendar.MONTH))
+        activeMonthIndex = monthSpinner.selectedItemPosition
+        activeYear = yearInput.text.toString().trim()
 
         findViewById<Button>(R.id.btnAddColumn).setOnClickListener {
             collectVisibleData()
@@ -102,6 +107,45 @@ class MainActivity : Activity() {
 
         if (!restoreLedger()) rows.add(MutableList(columns.size) { "" })
         renderTable()
+
+        monthSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            private var ignoreInitialSelection = true
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(
+                parent: android.widget.AdapterView<*>?,
+                view: android.view.View?,
+                position: Int,
+                id: Long
+            ) {
+                if (ignoreInitialSelection) {
+                    ignoreInitialSelection = false
+                    return
+                }
+                if (position == activeMonthIndex) return
+                collectVisibleData()
+                saveLedger()
+                activeMonthIndex = position
+                columns = defaultColumns()
+                rows = mutableListOf()
+                if (!restoreLedger()) rows.add(MutableList(columns.size) { "" })
+                renderTable()
+            }
+        }
+
+        yearInput.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) {
+                val newYear = yearInput.text.toString().trim()
+                if (newYear.isNotEmpty() && newYear != activeYear) {
+                    collectVisibleData()
+                    saveLedger()
+                    activeYear = newYear
+                    columns = defaultColumns()
+                    rows = mutableListOf()
+                    if (!restoreLedger()) rows.add(MutableList(columns.size) { "" })
+                    renderTable()
+                }
+            }
+        }
     }
 
     private fun renderTable() {
@@ -183,15 +227,16 @@ class MainActivity : Activity() {
         }.toMutableList()
     }
 
-    private fun ledgerKey(): String {
-        val year = yearInput.text.toString().trim()
-        return "ledger_${monthSpinner.selectedItemPosition}_$year"
-    }
+    private fun defaultColumns() = mutableListOf(
+        "তারিখ", "নাম", "টাকার পরিমাণ", "বিকাশ শেষের ৪ সংখ্যা"
+    )
+
+    private fun ledgerKey(): String = "ledger_${activeMonthIndex}_$activeYear"
 
     private fun saveLedger() {
         val record = JSONObject().apply {
-            put("month", monthSpinner.selectedItemPosition)
-            put("year", yearInput.text.toString().trim())
+            put("month", activeMonthIndex)
+            put("year", activeYear)
             put("columns", JSONArray(columns))
             put("rows", JSONArray().apply {
                 rows.forEach { put(JSONArray(it)) }
