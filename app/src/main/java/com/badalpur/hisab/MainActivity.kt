@@ -469,20 +469,20 @@ class MainActivity : Activity() {
     }
 
     private fun createPdf(): File {
-        // PDF canvas units are points: 25.5 points are approximately 9 mm.
+        // PDF canvas units are points; 25.5 points is approximately 9 mm.
         val landscape = columns.size > 4
         val pageWidth = if (landscape) 842 else 595
         val pageHeight = if (landscape) 595 else 842
         val margin = 25.5f
         val contentWidth = pageWidth - margin * 2f
         val titleArea = 88f
-        val headerHeight = 48f
-        val rowHeight = 34f
-        val footerReserve = 36f
-        val rowsPerPage = ((pageHeight - margin - titleArea - headerHeight - footerReserve) / rowHeight)
-            .toInt().coerceAtLeast(1)
-        val pageCount = ((rows.size.coerceAtLeast(1) + rowsPerPage - 1) / rowsPerPage)
-        val document = PdfDocument()
+        val headerHeight = 54f
+        val bodyTop = margin + titleArea + headerHeight
+        val footerReserve = 42f
+        val bodyBottom = pageHeight - margin - footerReserve
+        val availableBodyHeight = bodyBottom - bodyTop
+        val columnCount = columns.size.coerceAtLeast(1)
+        val columnWidth = contentWidth / columnCount
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF111111.toInt()
@@ -495,20 +495,22 @@ class MainActivity : Activity() {
             textSize = 11f
             textAlign = Paint.Align.CENTER
         }
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF111111.toInt()
+            textSize = 13.5f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF111111.toInt()
-            textSize = if (columns.size > 5) 7f else 8.5f
-            textAlign = Paint.Align.CENTER
+            textSize = 12f
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        }
-        val boldPaint = Paint(bodyPaint).apply {
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFBDBDBD.toInt()
             style = Paint.Style.STROKE
-            strokeWidth = 0.65f
+            strokeWidth = 0.75f
         }
         val headerFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFEEF6F1.toInt()
@@ -516,7 +518,7 @@ class MainActivity : Activity() {
         }
         val totalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF111111.toInt()
-            textSize = 11f
+            textSize = 13.5f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
@@ -525,6 +527,63 @@ class MainActivity : Activity() {
         val total = if (amountColumn >= 0) {
             rows.sumOf { parseAmount(it.getOrElse(amountColumn) { "" }) }
         } else 0.0
+
+        // Measure each row first. Row height grows with wrapped text, so no cell text
+        // is silently clipped just because another cell contains a longer value.
+        val rowPaints = mutableListOf<Paint>()
+        val wrappedRows = mutableListOf<List<List<String>>>()
+        val rowHeights = mutableListOf<Float>()
+        rows.forEach { values ->
+            val paint = Paint(bodyPaint)
+            var cellLines = columns.indices.map { columnIndex ->
+                wrapPdfText(
+                    values.getOrElse(columnIndex) { "" },
+                    columnWidth - 12f,
+                    paint
+                )
+            }
+            var maxLines = (cellLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
+            var lineHeight = paint.textSize * 1.28f
+            var rowHeight = maxOf(44f, maxLines * lineHeight + 14f)
+
+            // A single unusually long entry should still fit on a page.
+            while (rowHeight > availableBodyHeight && paint.textSize > 8f) {
+                paint.textSize -= 0.5f
+                cellLines = columns.indices.map { columnIndex ->
+                    wrapPdfText(
+                        values.getOrElse(columnIndex) { "" },
+                        columnWidth - 12f,
+                        paint
+                    )
+                }
+                maxLines = (cellLines.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
+                lineHeight = paint.textSize * 1.28f
+                rowHeight = maxOf(38f, maxLines * lineHeight + 14f)
+            }
+
+            rowPaints.add(paint)
+            wrappedRows.add(cellLines)
+            rowHeights.add(rowHeight)
+        }
+
+        // Paginate by actual row heights. A row is never split between pages.
+        val pageRows = mutableListOf<MutableList<Int>>()
+        var currentPageRows = mutableListOf<Int>()
+        var usedHeight = 0f
+        rowHeights.forEachIndexed { index, height ->
+            if (currentPageRows.isNotEmpty() && usedHeight + height > availableBodyHeight) {
+                pageRows.add(currentPageRows)
+                currentPageRows = mutableListOf()
+                usedHeight = 0f
+            }
+            currentPageRows.add(index)
+            usedHeight += height
+        }
+        if (currentPageRows.isNotEmpty() || pageRows.isEmpty()) {
+            pageRows.add(currentPageRows)
+        }
+        val pageCount = pageRows.size
+        val document = PdfDocument()
 
         for (pageIndex in 0 until pageCount) {
             val page = document.startPage(
@@ -553,60 +612,52 @@ class MainActivity : Activity() {
                 )
             }
 
-            val columnWidth = contentWidth / columns.size.coerceAtLeast(1)
             var y = margin + titleArea
             canvas.drawRect(margin, y, pageWidth - margin, y + headerHeight, headerFill)
             for (columnIndex in columns.indices) {
                 val left = margin + columnIndex * columnWidth
                 val rect = android.graphics.RectF(left, y, left + columnWidth, y + headerHeight)
                 canvas.drawRect(rect, borderPaint)
-                drawWrappedText(
+                val lines = wrapPdfText(columns[columnIndex], columnWidth - 12f, headerPaint)
+                drawPdfLines(
                     canvas,
-                    columns[columnIndex],
+                    lines,
                     left + columnWidth / 2f,
-                    y + 13f,
-                    columnWidth - 8f,
-                    headerHeight - 6f,
-                    boldPaint,
-                    2
+                    y,
+                    headerHeight,
+                    headerPaint
                 )
             }
             y += headerHeight
 
-            val firstRow = pageIndex * rowsPerPage
-            val lastRow = minOf(firstRow + rowsPerPage, rows.size)
-            if (rows.isEmpty()) {
-                canvas.drawRect(margin, y, pageWidth - margin, y + rowHeight, borderPaint)
-            } else {
-                for (rowIndex in firstRow until lastRow) {
-                    val values = rows[rowIndex]
-                    for (columnIndex in columns.indices) {
-                        val left = margin + columnIndex * columnWidth
-                        canvas.drawRect(
-                            left,
-                            y,
-                            left + columnWidth,
-                            y + rowHeight,
-                            borderPaint
-                        )
-                        drawWrappedText(
-                            canvas,
-                            values.getOrElse(columnIndex) { "" },
-                            left + columnWidth / 2f,
-                            y + 13f,
-                            columnWidth - 8f,
-                            rowHeight - 5f,
-                            bodyPaint,
-                            2
-                        )
-                    }
-                    y += rowHeight
+            pageRows[pageIndex].forEach { rowIndex ->
+                val rowHeight = rowHeights[rowIndex]
+                val values = rows[rowIndex]
+                val paint = rowPaints[rowIndex]
+                for (columnIndex in columns.indices) {
+                    val left = margin + columnIndex * columnWidth
+                    canvas.drawRect(
+                        left,
+                        y,
+                        left + columnWidth,
+                        y + rowHeight,
+                        borderPaint
+                    )
+                    drawPdfLines(
+                        canvas,
+                        wrappedRows[rowIndex][columnIndex],
+                        left + columnWidth / 2f,
+                        y,
+                        rowHeight,
+                        paint
+                    )
                 }
+                y += rowHeight
             }
 
             if (pageIndex == pageCount - 1) {
                 val totalLabel = "মোট টাকা: ${toBanglaDigits(formatAmount(total))} টাকা"
-                val totalY = minOf(y + 23f, pageHeight - margin - 4f)
+                val totalY = minOf(y + 22f, pageHeight - margin - 5f)
                 canvas.drawText(totalLabel, pageWidth / 2f, totalY, totalPaint)
             }
             document.finishPage(page)
@@ -622,43 +673,51 @@ class MainActivity : Activity() {
         return file
     }
 
-    private fun drawWrappedText(
-        canvas: Canvas,
-        rawText: String,
-        x: Float,
-        firstBaseline: Float,
-        maxWidth: Float,
-        maxHeight: Float,
-        paint: Paint,
-        maxLines: Int
-    ) {
-        val text = rawText.replace("\n", " ").trim()
-        if (text.isEmpty()) return
+    private fun wrapPdfText(rawText: String, maxWidth: Float, paint: Paint): List<String> {
+        val text = rawText.replace("\\n", " ").trim()
+        if (text.isEmpty()) return listOf("")
 
+        val result = mutableListOf<String>()
         var remaining = text
-        var baseline = firstBaseline
-        val lineHeight = paint.textSize + 2f
-        var line = 0
+        while (remaining.isNotEmpty()) {
+            val measured = paint.breakText(remaining, true, maxWidth, null)
+            if (measured <= 0) {
+                // Keep progress even for a glyph wider than the available cell width.
+                result.add(remaining.take(1))
+                remaining = remaining.drop(1).trimStart()
+                continue
+            }
 
-        while (
-            remaining.isNotEmpty() &&
-            line < maxLines &&
-            (line + 1) * lineHeight <= maxHeight + lineHeight
-        ) {
-            val count = paint.breakText(remaining, true, maxWidth, null)
-            if (count <= 0) break
-
-            var end = count
-            if (count < remaining.length) {
-                val space = remaining.lastIndexOf(' ', count - 1)
+            var end = measured
+            if (measured < remaining.length) {
+                val space = remaining.lastIndexOf(' ', measured - 1)
                 if (space > 0) end = space
             }
 
-            val segment = remaining.substring(0, end).trim()
-            canvas.drawText(segment, x, baseline, paint)
+            val line = remaining.substring(0, end).trim()
+            if (line.isNotEmpty()) result.add(line)
             remaining = remaining.substring(end).trimStart()
+        }
+        return result.ifEmpty { listOf("") }
+    }
+
+    private fun drawPdfLines(
+        canvas: Canvas,
+        lines: List<String>,
+        centerX: Float,
+        top: Float,
+        cellHeight: Float,
+        paint: Paint
+    ) {
+        val lineHeight = paint.textSize * 1.28f
+        val safeLines = lines.ifEmpty { listOf("") }
+        val totalTextHeight = safeLines.size * lineHeight
+        var baseline = top + (cellHeight - totalTextHeight) / 2f +
+            (lineHeight - paint.textSize) / 2f + paint.textSize * 0.82f
+
+        safeLines.forEach { line ->
+            if (line.isNotEmpty()) canvas.drawText(line, centerX, baseline, paint)
             baseline += lineHeight
-            line++
         }
     }
 
