@@ -507,13 +507,14 @@ class MainActivity : Activity() {
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF111111.toInt()
-            textSize = 17f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            textSize = 23f
+            typeface = Typeface.create(kalpurush, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val subTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF222222.toInt()
-            textSize = 11f
+            textSize = 14.5f
+            typeface = kalpurush
             textAlign = Paint.Align.CENTER
         }
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -539,8 +540,8 @@ class MainActivity : Activity() {
         }
         val totalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF111111.toInt()
-            textSize = 13.5f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            textSize = 16f
+            typeface = Typeface.create(kalpurush, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
 
@@ -551,17 +552,23 @@ class MainActivity : Activity() {
             rows.sumOf { parseAmount(it.getOrElse(amountColumn) { "" }) }
         } else 0.0
 
-        canvas.drawText(
+        drawSingleLineFit(
+            canvas,
             "বদলপুর কান্দাপাড়া সমাজসেবক সংগঠন",
             logicalWidth / 2f,
             margin + 17f,
-            titlePaint
+            contentWidth - 8f,
+            titlePaint,
+            minTextSize = 14f
         )
-        canvas.drawText(
+        drawSingleLineFit(
+            canvas,
             "${months[activeMonthIndex]}  ${toBanglaDigits(activeYear)} ইং",
             logicalWidth / 2f,
-            margin + 39f,
-            subTitlePaint
+            margin + 43f,
+            contentWidth - 8f,
+            subTitlePaint,
+            minTextSize = 10f
         )
 
         var y = margin + titleArea
@@ -605,12 +612,23 @@ class MainActivity : Activity() {
         }
 
         val totalLabel = "মোট টাকা: ${toBanglaDigits(formatAmount(total))} টাকা"
+        val totalCenterX = if (amountColumn >= 0) {
+            margin + amountColumn * columnWidth + columnWidth / 2f
+        } else {
+            logicalWidth / 2f
+        }
+        val totalMaxWidth = (
+            2f * minOf(
+                totalCenterX - margin,
+                logicalWidth - margin - totalCenterX
+            ) - 12f
+        ).coerceAtLeast(40f)
         drawSingleLineFit(
             canvas,
             totalLabel,
-            logicalWidth / 2f,
+            totalCenterX,
             y + 24f,
-            contentWidth - 12f,
+            totalMaxWidth,
             totalPaint,
             minTextSize = 9f
         )
