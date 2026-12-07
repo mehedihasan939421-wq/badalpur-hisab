@@ -1,6 +1,7 @@
 package com.badalpur.hisab
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.ContentValues
 import android.content.Intent
@@ -171,8 +172,12 @@ class MainActivity : Activity() {
         rowInputs.clear()
 
         val availableWidth = resources.displayMetrics.widthPixels - dp(20)
-        val columnWidth = maxOf(dp(82), availableWidth / columns.size.coerceAtLeast(1))
-        val tableWidth = columnWidth * columns.size.coerceAtLeast(1)
+        val deleteColumnWidth = dp(42)
+        val columnWidth = maxOf(
+            dp(72),
+            (availableWidth - deleteColumnWidth) / columns.size.coerceAtLeast(1)
+        )
+        val tableWidth = columnWidth * columns.size.coerceAtLeast(1) + deleteColumnWidth
         tableContainer.layoutParams = tableContainer.layoutParams.apply {
             width = tableWidth
             height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -218,12 +223,22 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(columnWidth, dp(60))
             )
         }
+
+        val actionHeader = TextView(this).apply {
+            text = ""
+            gravity = Gravity.CENTER
+            background = cellBackground(0xFFEEF6F1.toInt())
+        }
+        headerRow.addView(
+            actionHeader,
+            LinearLayout.LayoutParams(deleteColumnWidth, dp(60))
+        )
         tableContainer.addView(
             headerRow,
             LinearLayout.LayoutParams(tableWidth, dp(60))
         )
 
-        rows.forEach { values ->
+        rows.forEachIndexed { rowIndex, values ->
             val rowLayout = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
             }
@@ -263,6 +278,24 @@ class MainActivity : Activity() {
                 )
             }
 
+            val deleteButton = Button(this).apply {
+                text = "×"
+                textSize = 22f
+                isAllCaps = false
+                setTextColor(0xFFC62828.toInt())
+                background = cellBackground(0xFFFFF5F5.toInt())
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(0, 0, 0, 0)
+                setOnClickListener { confirmDeleteRow(rowIndex) }
+            }
+            rowLayout.addView(
+                deleteButton,
+                LinearLayout.LayoutParams(deleteColumnWidth, dp(52))
+            )
+
             rowInputs.add(inputs)
             tableContainer.addView(
                 rowLayout,
@@ -271,6 +304,23 @@ class MainActivity : Activity() {
         }
 
         updateTotalAmount()
+    }
+
+    private fun confirmDeleteRow(rowIndex: Int) {
+        AlertDialog.Builder(this)
+            .setTitle("সারি মুছে ফেলবেন?")
+            .setMessage("এই সারির তথ্য মুছে যাবে। আপনি কি নিশ্চিত?")
+            .setNegativeButton("না", null)
+            .setPositiveButton("হ্যাঁ, মুছুন") { _, _ ->
+                collectVisibleData()
+                if (rowIndex in rows.indices) {
+                    rows.removeAt(rowIndex)
+                    renderTable()
+                    saveLedger()
+                    toast("সারিটি মুছে ফেলা হয়েছে")
+                }
+            }
+            .show()
     }
 
     private fun cellBackground(fillColor: Int): GradientDrawable =
