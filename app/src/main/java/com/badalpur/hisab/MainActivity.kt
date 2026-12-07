@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -90,13 +89,6 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btnAddRow).setOnClickListener {
             collectVisibleData()
             rows.add(MutableList(columns.size) { "" })
-            renderTable()
-        }
-
-        findViewById<Button>(R.id.btnAddColumn).setOnClickListener {
-            collectVisibleData()
-            columns.add("নতুন কলাম")
-            rows.forEach { it.add("") }
             renderTable()
         }
 
@@ -219,35 +211,14 @@ class MainActivity : Activity() {
                 )
             )
 
-            val deleteButton = Button(this).apply {
-                text = "×"
-                isAllCaps = false
-                textSize = 25f
-                setTextColor(0xFFC62828.toInt())
-                background = ColorDrawable(android.graphics.Color.TRANSPARENT)
-                minWidth = 0
-                minimumWidth = 0
-                minHeight = dp(28)
-                minimumHeight = dp(28)
-                setPadding(0, 0, 0, dp(3))
-                setOnClickListener { deleteColumn(columnIndex) }
-            }
-            headerCell.addView(
-                deleteButton,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    dp(30)
-                )
-            )
-
             headerRow.addView(
                 headerCell,
-                LinearLayout.LayoutParams(columnWidth, dp(82))
+                LinearLayout.LayoutParams(columnWidth, dp(60))
             )
         }
         tableContainer.addView(
             headerRow,
-            LinearLayout.LayoutParams(tableWidth, dp(82))
+            LinearLayout.LayoutParams(tableWidth, dp(60))
         )
 
         rows.forEach { values ->
@@ -291,20 +262,6 @@ class MainActivity : Activity() {
         }
 
         updateTotalAmount()
-    }
-
-    private fun deleteColumn(index: Int) {
-        if (columns.size <= 1) {
-            toast("কমপক্ষে একটি কলাম রাখতে হবে")
-            return
-        }
-
-        collectVisibleData()
-        columns.removeAt(index)
-        rows.forEach { row ->
-            if (index in row.indices) row.removeAt(index)
-        }
-        renderTable()
     }
 
     private fun cellBackground(fillColor: Int): GradientDrawable =
