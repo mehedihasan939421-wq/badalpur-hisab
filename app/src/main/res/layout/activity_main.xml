@@ -29,9 +29,57 @@
             android:orientation="horizontal"
             android:gravity="center_vertical">
 
-@@MONTH@@
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginStart="7dp">
+                <Spinner
+                    android:id="@+id/spYear"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_selector_box"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="34dp"
+                    android:spinnerMode="dropdown" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="end|center_vertical"
+                    android:gravity="center"
+                    android:paddingEnd="12dp"
+                    android:text="⌄"
+                    android:textColor="#111111"
+                    android:textSize="24sp"
+                    android:clickable="false"
+                    android:focusable="false" />
+            </FrameLayout>
 
-@@YEAR@@
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="7dp">
+                <Spinner
+                    android:id="@+id/spMonth"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_selector_box"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="34dp"
+                    android:spinnerMode="dropdown" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="end|center_vertical"
+                    android:gravity="center"
+                    android:paddingEnd="12dp"
+                    android:text="⌄"
+                    android:textColor="#111111"
+                    android:textSize="24sp"
+                    android:clickable="false"
+                    android:focusable="false" />
+            </FrameLayout>
         </LinearLayout>
 
         <HorizontalScrollView
