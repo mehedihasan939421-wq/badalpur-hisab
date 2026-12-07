@@ -10,6 +10,7 @@
 - Android PdfDocument দিয়ে PDF এবং FileProvider দিয়ে PDF শেয়ার
 
 ## Export format
+- PNG ledger body rows and total use the bundled Kalpurush font at a larger size; long values stay on one line and are fitted within each cell. The Kalpurush font and its SIL Open Font License are included under `app/src/main/assets/fonts/`.
 - হিসাবের সম্পূর্ণ তালিকা একটি লম্বা PNG ছবিতে ডাউনলোড ও শেয়ার করা যায়; PDF export সরানো হয়েছে।
 - PNG টেবিলের লেখা প্রতিটি ঘরে এক লাইনে মাঝখানে থাকে; প্রয়োজন হলে ফন্ট ছোট/সংকুচিত হয়, স্বয়ংক্রিয় লাইন-ব্রেক হয় না।
 
