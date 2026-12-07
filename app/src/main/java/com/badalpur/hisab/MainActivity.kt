@@ -44,11 +44,18 @@ class MainActivity : Activity() {
 
     private lateinit var monthSpinner: Spinner
     private lateinit var yearSpinner: Spinner
+    private lateinit var ledgerSpinner: Spinner
     private lateinit var tableContainer: LinearLayout
     private lateinit var totalAmountView: TextView
 
     private val headerInputs = mutableListOf<EditText>()
     private val rowInputs = mutableListOf<MutableList<EditText>>()
+    private val rowDeleteButtons = mutableListOf<Button>()
+    private var ledgerIds = mutableListOf<String>()
+    private var ledgerNames = mutableListOf<String>()
+    private var activeLedgerId = ""
+    private var activeLedgerName = "হিসাব ১"
+    private var isLedgerSaved = false
     private var columns = defaultColumns()
     private var rows = mutableListOf<MutableList<String>>()
     private var activeMonthIndex = 0
@@ -60,6 +67,7 @@ class MainActivity : Activity() {
 
         monthSpinner = findViewById(R.id.spMonth)
         yearSpinner = findViewById(R.id.spYear)
+        ledgerSpinner = findViewById(R.id.spLedger)
         tableContainer = findViewById(R.id.tableContainer)
         totalAmountView = findViewById(R.id.tvTotalAmount)
 
@@ -81,24 +89,37 @@ class MainActivity : Activity() {
 
         val currentYear = java.text.SimpleDateFormat("yyyy", Locale.US)
             .format(java.util.Date())
-        val currentMonth = java.util.Calendar.getInstance()
-            .get(java.util.Calendar.MONTH)
-        monthSpinner.setSelection(currentMonth)
-        yearSpinner.setSelection((currentYear.toInt() - 2000).coerceIn(0, 100))
-
+        val currentMonth = Calendar.getInstance().get(Calendar.MONTH)
         activeMonthIndex = currentMonth
         activeYear = currentYear
+
+        initializeLedgerStore()
+        monthSpinner.setSelection(activeMonthIndex)
+        yearSpinner.setSelection((activeYear.toIntOrNull()?.minus(2000) ?: 0).coerceIn(0, 100))
+        refreshLedgerSpinner()
+        renderTable()
 
         findViewById<Button>(R.id.btnAddRow).setOnClickListener {
             collectVisibleData()
             rows.add(newBlankRow())
+            markLedgerDirty()
             renderTable()
         }
 
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             collectVisibleData()
             saveLedger()
-            toast("এই মাসের হিসাব সেভ হয়েছে")
+            renderTable()
+            toast("এই হিসাব সেভ হয়েছে")
+        }
+
+        findViewById<Button>(R.id.btnNewLedger).setOnClickListener {
+            collectVisibleData()
+            saveLedger()
+            createNewLedger()
+            refreshLedgerSpinner()
+            renderTable()
+            toast("নতুন হিসাব খোলা হয়েছে। আগের হিসাব সংরক্ষিত আছে।")
         }
 
         findViewById<Button>(R.id.btnPdf).setOnClickListener {
@@ -119,9 +140,6 @@ class MainActivity : Activity() {
                 toast("PNG ছবি শেয়ার করা যায়নি: ${error.localizedMessage ?: "অজানা সমস্যা"}")
             }
         }
-
-        if (!restoreLedger()) addBlankRows()
-        renderTable()
 
         monthSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
@@ -151,6 +169,29 @@ class MainActivity : Activity() {
                 switchLedger(monthIndex = activeMonthIndex, year = selectedYear)
             }
         }
+
+        ledgerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+
+            override fun onItemSelected(
+                parent: android.widget.AdapterView<*>?,
+                view: View?,
+                position: Int,
+                id: Long
+            ) {
+                val selectedId = ledgerIds.getOrNull(position) ?: return
+                if (selectedId == activeLedgerId) return
+                switchToLedger(selectedId)
+            }
+        }
+    }
+
+    override fun onPause() {
+        if (::tableContainer.isInitialized && activeLedgerId.isNotBlank()) {
+            collectVisibleData()
+            persistLedgerRecord(saved = isLedgerSaved)
+        }
+        super.onPause()
     }
 
     private fun switchLedger(monthIndex: Int, year: String) {
@@ -159,17 +200,171 @@ class MainActivity : Activity() {
 
         activeMonthIndex = monthIndex
         activeYear = year
+        migrateLegacyLedger(monthIndex, year)
+
+        val matchingLedger = readLedgerIndex().lastOrNull {
+            it.optInt("month", -1) == monthIndex &&
+                it.optString("year") == year
+        }
+
+        if (matchingLedger != null) {
+            openLedgerEntry(matchingLedger)
+        } else {
+            createNewLedger()
+        }
+
+        refreshLedgerSpinner()
+        renderTable()
+    }
+
+    private fun switchToLedger(ledgerId: String) {
+        collectVisibleData()
+        saveLedger()
+
+        val entry = readLedgerIndex().firstOrNull {
+            it.optString("id") == ledgerId
+        } ?: return
+
+        openLedgerEntry(entry)
+        monthSpinner.setSelection(activeMonthIndex)
+        yearSpinner.setSelection((activeYear.toIntOrNull()?.minus(2000) ?: 0).coerceIn(0, 100))
+        refreshLedgerSpinner()
+        renderTable()
+    }
+
+    private fun initializeLedgerStore() {
+        migrateLegacyLedger(activeMonthIndex, activeYear)
+        val entries = readLedgerIndex()
+        val preferences = getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
+        val preferredId = preferences.getString("active_ledger_id", null)
+
+        val selectedEntry = entries.firstOrNull {
+            it.optString("id") == preferredId
+        } ?: entries.lastOrNull {
+            it.optInt("month", -1) == activeMonthIndex &&
+                it.optString("year") == activeYear
+        }
+
+        if (selectedEntry != null) {
+            openLedgerEntry(selectedEntry)
+        } else {
+            createNewLedger()
+        }
+    }
+
+    private fun openLedgerEntry(entry: JSONObject) {
+        activeLedgerId = entry.optString("id")
+        activeLedgerName = entry.optString("name", "সংরক্ষিত হিসাব")
+        activeMonthIndex = entry.optInt("month", activeMonthIndex).coerceIn(0, 11)
+        activeYear = entry.optString("year", activeYear)
+
+        if (activeLedgerId.isBlank() || !restoreLedger()) {
+            createNewLedger()
+        }
+    }
+
+    private fun createNewLedger() {
+        val existing = readLedgerIndex().filter {
+            it.optInt("month", -1) == activeMonthIndex &&
+                it.optString("year") == activeYear
+        }
+        activeLedgerName = "হিসাব ${toBanglaDigits((existing.size + 1).toString())}"
+        activeLedgerId = java.util.UUID.randomUUID().toString()
         columns = defaultColumns()
         rows = mutableListOf()
+        addBlankRows()
+        isLedgerSaved = false
+        persistLedgerRecord(saved = false)
+    }
 
-        if (!restoreLedger()) addBlankRows()
-        renderTable()
+    private fun refreshLedgerSpinner() {
+        val matchingEntries = readLedgerIndex().filter {
+            it.optInt("month", -1) == activeMonthIndex &&
+                it.optString("year") == activeYear
+        }
+
+        ledgerIds = matchingEntries.map { it.optString("id") }.toMutableList()
+        ledgerNames = matchingEntries.map { it.optString("name", "সংরক্ষিত হিসাব") }.toMutableList()
+
+        ledgerSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            ledgerNames
+        ).also {
+            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+
+        val selectedIndex = ledgerIds.indexOf(activeLedgerId)
+        if (selectedIndex >= 0) ledgerSpinner.setSelection(selectedIndex, false)
+    }
+
+    private fun readLedgerIndex(): MutableList<JSONObject> {
+        val raw = getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
+            .getString("ledger_index_v2", null) ?: return mutableListOf()
+
+        return try {
+            val array = JSONArray(raw)
+            MutableList(array.length()) { index ->
+                array.optJSONObject(index) ?: JSONObject()
+            }.filter { it.optString("id").isNotBlank() }.toMutableList()
+        } catch (_: Exception) {
+            mutableListOf()
+        }
+    }
+
+    private fun writeLedgerIndex(entries: List<JSONObject>) {
+        val array = JSONArray().apply {
+            entries.forEach { put(it) }
+        }
+        getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
+            .edit()
+            .putString("ledger_index_v2", array.toString())
+            .apply()
+    }
+
+    private fun migrateLegacyLedger(monthIndex: Int, year: String) {
+        val preferences = getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
+        val entries = readLedgerIndex()
+        if (entries.any {
+                it.optInt("month", -1) == monthIndex &&
+                    it.optString("year") == year
+            }
+        ) return
+
+        val legacyKey = "ledger_${monthIndex}_$year"
+        val raw = preferences.getString(legacyKey, null) ?: return
+
+        try {
+            val oldRecord = JSONObject(raw)
+            val id = "legacy_${monthIndex}_$year"
+            val migrated = JSONObject(oldRecord.toString()).apply {
+                put("id", id)
+                put("name", "পুরোনো হিসাব")
+                put("saved", true)
+            }
+            preferences.edit()
+                .putString("ledger_data_$id", migrated.toString())
+                .apply()
+
+            val updatedEntries = readLedgerIndex()
+            updatedEntries.add(
+                JSONObject()
+                    .put("id", id)
+                    .put("name", "পুরোনো হিসাব")
+                    .put("month", monthIndex)
+                    .put("year", year)
+            )
+            writeLedgerIndex(updatedEntries)
+        } catch (_: Exception) {
+            // Keep the original legacy entry untouched if migration fails.
+        }
     }
 
     private fun renderTable() {
         tableContainer.removeAllViews()
         headerInputs.clear()
         rowInputs.clear()
+        rowDeleteButtons.clear()
 
         val availableWidth = resources.displayMetrics.widthPixels - dp(20)
         val deleteColumnWidth = dp(42)
@@ -208,6 +403,13 @@ class MainActivity : Activity() {
                 setPadding(dp(6), dp(3), dp(5), 0)
                 background = null
             }
+            titleInput.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    markLedgerDirty()
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
             headerInputs.add(titleInput)
             headerCell.addView(
                 titleInput,
@@ -247,7 +449,7 @@ class MainActivity : Activity() {
             columns.forEachIndexed { columnIndex, _ ->
                 val field = EditText(this).apply {
                     setText(values.getOrElse(columnIndex) { "" })
-                    hint = ""
+                    hint = if (columnIndex == dateColumnIndex()) "তারিখ" else ""
                     textSize = 16f
                     setTextColor(0xFF171717.toInt())
                     setHintTextColor(0xFF888888.toInt())
@@ -260,7 +462,10 @@ class MainActivity : Activity() {
 
                 field.addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = updateTotalAmount()
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        markLedgerDirty()
+                        updateTotalAmount()
+                    }
                     override fun afterTextChanged(s: Editable?) = Unit
                 })
 
@@ -289,8 +494,10 @@ class MainActivity : Activity() {
                 minHeight = 0
                 minimumHeight = 0
                 setPadding(0, 0, 0, 0)
+                visibility = if (isLedgerSaved) View.GONE else View.VISIBLE
                 setOnClickListener { confirmDeleteRow(rowIndex) }
             }
+            rowDeleteButtons.add(deleteButton)
             rowLayout.addView(
                 deleteButton,
                 LinearLayout.LayoutParams(deleteColumnWidth, dp(52))
@@ -315,8 +522,9 @@ class MainActivity : Activity() {
                 collectVisibleData()
                 if (rowIndex in rows.indices) {
                     rows.removeAt(rowIndex)
+                    markLedgerDirty()
                     renderTable()
-                    saveLedger()
+                    persistLedgerRecord(saved = false)
                     toast("সারিটি মুছে ফেলা হয়েছে")
                 }
             }
@@ -330,8 +538,8 @@ class MainActivity : Activity() {
         }
 
     private fun addBlankRows(count: Int = 5) {
-        repeat(count) { index ->
-            rows.add(newBlankRow(withDate = index == 0))
+        repeat(count) {
+            rows.add(newBlankRow(withDate = false))
         }
     }
 
@@ -339,7 +547,7 @@ class MainActivity : Activity() {
         it.contains("তারিখ")
     }
 
-    private fun newBlankRow(withDate: Boolean = true): MutableList<String> {
+    private fun newBlankRow(withDate: Boolean = false): MutableList<String> {
         val values = MutableList(columns.size) { "" }
         val dateIndex = dateColumnIndex()
         if (withDate && dateIndex >= 0) {
@@ -429,30 +637,67 @@ class MainActivity : Activity() {
 
     private fun ledgerKey(): String = "ledger_${activeMonthIndex}_$activeYear"
 
+    private fun markLedgerDirty() {
+        isLedgerSaved = false
+        rowDeleteButtons.forEach { it.visibility = View.VISIBLE }
+    }
+
     private fun saveLedger() {
+        persistLedgerRecord(saved = true)
+    }
+
+    private fun persistLedgerRecord(saved: Boolean) {
+        if (activeLedgerId.isBlank()) return
+
+        isLedgerSaved = saved
         val record = JSONObject().apply {
+            put("id", activeLedgerId)
+            put("name", activeLedgerName)
             put("month", activeMonthIndex)
             put("year", activeYear)
+            put("saved", saved)
             put("columns", JSONArray(columns))
             put("rows", JSONArray().apply {
                 rows.forEach { put(JSONArray(it)) }
             })
         }
-        getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
-            .edit()
-            .putString(ledgerKey(), record.toString())
+
+        val preferences = getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
+        preferences.edit()
+            .putString("ledger_data_$activeLedgerId", record.toString())
+            .putString("active_ledger_id", activeLedgerId)
             .apply()
+
+        val entries = readLedgerIndex()
+        val metadata = JSONObject()
+            .put("id", activeLedgerId)
+            .put("name", activeLedgerName)
+            .put("month", activeMonthIndex)
+            .put("year", activeYear)
+        val existingIndex = entries.indexOfFirst {
+            it.optString("id") == activeLedgerId
+        }
+        if (existingIndex >= 0) {
+            entries[existingIndex] = metadata
+        } else {
+            entries.add(metadata)
+        }
+        writeLedgerIndex(entries)
     }
 
     private fun restoreLedger(): Boolean {
+        if (activeLedgerId.isBlank()) return false
         val raw = getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
-            .getString(ledgerKey(), null) ?: return false
+            .getString("ledger_data_$activeLedgerId", null) ?: return false
 
         return try {
             val record = JSONObject(raw)
+            activeLedgerName = record.optString("name", activeLedgerName)
             val savedColumns = record.optJSONArray("columns") ?: JSONArray()
             if (savedColumns.length() > 0) {
                 columns = MutableList(savedColumns.length()) { savedColumns.optString(it) }
+            } else {
+                columns = defaultColumns()
             }
 
             val savedRows = record.optJSONArray("rows") ?: JSONArray()
@@ -462,6 +707,8 @@ class MainActivity : Activity() {
                     savedRow.optString(columnIndex, "")
                 }
             }
+            if (rows.isEmpty()) addBlankRows()
+            isLedgerSaved = record.optBoolean("saved", true)
             true
         } catch (_: Exception) {
             false
