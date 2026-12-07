@@ -493,6 +493,8 @@ class MainActivity : Activity() {
             )
         }
 
+        val kalpurush = Typeface.createFromAsset(assets, "fonts/Kalpurush.ttf")
+
         val bitmap = Bitmap.createBitmap(
             imageWidth,
             imageHeight,
@@ -516,14 +518,14 @@ class MainActivity : Activity() {
         }
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF111111.toInt()
-            textSize = 13.5f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            textSize = 16.5f
+            typeface = Typeface.create(kalpurush, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF111111.toInt()
-            textSize = 12f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            textSize = 15f
+            typeface = kalpurush
             textAlign = Paint.Align.CENTER
         }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -603,7 +605,15 @@ class MainActivity : Activity() {
         }
 
         val totalLabel = "মোট টাকা: ${toBanglaDigits(formatAmount(total))} টাকা"
-        canvas.drawText(totalLabel, logicalWidth / 2f, y + 24f, totalPaint)
+        drawSingleLineFit(
+            canvas,
+            totalLabel,
+            logicalWidth / 2f,
+            y + 24f,
+            contentWidth - 12f,
+            totalPaint,
+            minTextSize = 9f
+        )
         canvas.restore()
 
         val reportDirectory = File(cacheDir, "reports").apply { mkdirs() }
