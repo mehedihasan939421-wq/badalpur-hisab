@@ -484,7 +484,7 @@ class MainActivity : Activity() {
             }
 
             val deleteButton = Button(this).apply {
-                text = "×"
+                text = if (isLedgerSaved) "" else "×"
                 textSize = 22f
                 isAllCaps = false
                 setTextColor(0xFFC62828.toInt())
@@ -494,7 +494,7 @@ class MainActivity : Activity() {
                 minHeight = 0
                 minimumHeight = 0
                 setPadding(0, 0, 0, 0)
-                visibility = if (isLedgerSaved) View.GONE else View.VISIBLE
+                visibility = View.VISIBLE
                 setOnClickListener { confirmDeleteRow(rowIndex) }
             }
             rowDeleteButtons.add(deleteButton)
@@ -639,7 +639,7 @@ class MainActivity : Activity() {
 
     private fun markLedgerDirty() {
         isLedgerSaved = false
-        rowDeleteButtons.forEach { it.visibility = View.VISIBLE }
+        rowDeleteButtons.forEach { it.text = "×" }
     }
 
     private fun saveLedger() {
