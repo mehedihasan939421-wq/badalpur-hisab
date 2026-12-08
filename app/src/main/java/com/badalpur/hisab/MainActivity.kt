@@ -698,7 +698,7 @@ class MainActivity : Activity() {
     }
 
     private fun defaultColumns() = mutableListOf(
-        "তারিখ", "নাম", "টাকার পরিমাণ", "বিকাশ শেষের চার"
+        "তারিখ", "নাম", "টাকার পরিমাণ", "বিকাশ নাম্বার"
     )
 
     private fun amountColumnIndex(): Int = columns.indexOfFirst {
@@ -780,7 +780,10 @@ class MainActivity : Activity() {
             activeLedgerName = record.optString("name", activeLedgerName)
             val savedColumns = record.optJSONArray("columns") ?: JSONArray()
             if (savedColumns.length() > 0) {
-                columns = MutableList(savedColumns.length()) { savedColumns.optString(it) }
+                columns = MutableList(savedColumns.length()) { index ->
+                    val title = savedColumns.optString(index)
+                    if (title.trim() == "বিকাশ শেষের চার") "বিকাশ নাম্বার" else title
+                }
             } else {
                 columns = defaultColumns()
             }
