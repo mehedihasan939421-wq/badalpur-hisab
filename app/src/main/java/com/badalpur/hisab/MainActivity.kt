@@ -122,6 +122,10 @@ class MainActivity : Activity() {
             toast("নতুন হিসাব খোলা হয়েছে। আগের হিসাব সংরক্ষিত আছে।")
         }
 
+        findViewById<Button>(R.id.btnDeleteLedger).setOnClickListener {
+            confirmDeleteLedger()
+        }
+
         findViewById<Button>(R.id.btnPdf).setOnClickListener {
             collectVisibleData()
             try {
@@ -268,13 +272,71 @@ class MainActivity : Activity() {
             it.optInt("month", -1) == activeMonthIndex &&
                 it.optString("year") == activeYear
         }
-        activeLedgerName = "হিসাব ${toBanglaDigits((existing.size + 1).toString())}"
+        val usedNames = existing.map { it.optString("name") }.toSet()
+        var number = 1
+        while ("হিসাব ${toBanglaDigits(number.toString())}" in usedNames) number++
+        activeLedgerName = "হিসাব ${toBanglaDigits(number.toString())}"
         activeLedgerId = java.util.UUID.randomUUID().toString()
         columns = defaultColumns()
         rows = mutableListOf()
         addBlankRows()
         isLedgerSaved = false
         persistLedgerRecord(saved = false)
+    }
+
+    private fun confirmDeleteLedger() {
+        val targetId = activeLedgerId
+        if (targetId.isBlank()) return
+        val targetName = activeLedgerName
+        val period = "${months[activeMonthIndex]} ${toBanglaDigits(activeYear)} ইং"
+        AlertDialog.Builder(this)
+            .setTitle("হিসাব মুছে ফেলবেন?")
+            .setMessage("$targetName ($period) এবং এর সব সারি স্থায়ীভাবে মুছে যাবে। অন্য হিসাব অক্ষত থাকবে।")
+            .setNegativeButton("বাতিল", null)
+            .setPositiveButton("হ্যাঁ, মুছুন") { _, _ ->
+                if (activeLedgerId == targetId) deleteActiveLedger(targetId)
+            }
+            .show()
+    }
+
+    private fun deleteActiveLedger(targetId: String) {
+        val entries = readLedgerIndex()
+        if (entries.none { it.optString("id") == targetId }) {
+            toast("হিসাবটি পাওয়া যায়নি")
+            return
+        }
+        val remaining = entries.filterNot { it.optString("id") == targetId }
+        val remainingIndex = JSONArray().apply { remaining.forEach { put(it) } }
+        val preferences = getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
+        val editor = preferences.edit()
+            .remove("ledger_data_$targetId")
+            .remove("active_ledger_id")
+            .putString("ledger_index_v2", remainingIndex.toString())
+
+        // Remove the old storage copy only when deleting its migrated ledger.
+        if (targetId == "legacy_${activeMonthIndex}_$activeYear") {
+            editor.remove("ledger_${activeMonthIndex}_$activeYear")
+        }
+        if (!editor.commit()) {
+            toast("হিসাব মুছে ফেলা নিশ্চিত হয়নি")
+            return
+        }
+
+        // Do not save the deleted page again when replacing it.
+        activeLedgerId = ""
+        val next = remaining.lastOrNull {
+            it.optInt("month", -1) == activeMonthIndex &&
+                it.optString("year") == activeYear
+        }
+        if (next != null) {
+            openLedgerEntry(next)
+            preferences.edit().putString("active_ledger_id", activeLedgerId).apply()
+        } else {
+            createNewLedger()
+        }
+        refreshLedgerSpinner()
+        renderTable()
+        toast("হিসাবটি মুছে ফেলা হয়েছে")
     }
 
     private fun refreshLedgerSpinner() {
