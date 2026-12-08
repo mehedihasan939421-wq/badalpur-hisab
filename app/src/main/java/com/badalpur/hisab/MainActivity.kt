@@ -25,6 +25,8 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
+import android.widget.PopupWindow
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -44,15 +46,13 @@ class MainActivity : Activity() {
 
     private lateinit var monthSpinner: Spinner
     private lateinit var yearSpinner: Spinner
-    private lateinit var ledgerSpinner: Spinner
+    private lateinit var ledgerSpinner: TextView
     private lateinit var tableContainer: LinearLayout
     private lateinit var totalAmountView: TextView
 
     private val headerInputs = mutableListOf<EditText>()
     private val rowInputs = mutableListOf<MutableList<EditText>>()
     private val rowDeleteButtons = mutableListOf<Button>()
-    private var ledgerIds = mutableListOf<String>()
-    private var ledgerNames = mutableListOf<String>()
     private var activeLedgerId = ""
     private var activeLedgerName = "হিসাব ১"
     private var isLedgerSaved = false
@@ -122,9 +122,7 @@ class MainActivity : Activity() {
             toast("নতুন হিসাব খোলা হয়েছে। আগের হিসাব সংরক্ষিত আছে।")
         }
 
-        findViewById<Button>(R.id.btnDeleteLedger).setOnClickListener {
-            confirmDeleteLedger()
-        }
+        ledgerSpinner.setOnClickListener { showLedgerMenu() }
 
         findViewById<Button>(R.id.btnPdf).setOnClickListener {
             collectVisibleData()
@@ -174,20 +172,6 @@ class MainActivity : Activity() {
             }
         }
 
-        ledgerSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
-
-            override fun onItemSelected(
-                parent: android.widget.AdapterView<*>?,
-                view: View?,
-                position: Int,
-                id: Long
-            ) {
-                val selectedId = ledgerIds.getOrNull(position) ?: return
-                if (selectedId == activeLedgerId) return
-                switchToLedger(selectedId)
-            }
-        }
     }
 
     override fun onPause() {
@@ -284,80 +268,137 @@ class MainActivity : Activity() {
         persistLedgerRecord(saved = false)
     }
 
-    private fun confirmDeleteLedger() {
-        val targetId = activeLedgerId
-        if (targetId.isBlank()) return
-        val targetName = activeLedgerName
-        val period = "${months[activeMonthIndex]} ${toBanglaDigits(activeYear)} ইং"
+    private fun showLedgerMenu() {
+        val entries = readLedgerIndex().filter {
+            it.optInt("month", -1) == activeMonthIndex &&
+                it.optString("year") == activeYear
+        }
+        if (entries.isEmpty()) return
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFFFFFFFF.toInt())
+        }
+        val scroll = ScrollView(this).apply {
+            addView(list, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        val popup = PopupWindow(
+            scroll, ledgerSpinner.width.coerceAtLeast(dp(120)),
+            minOf(entries.size * dp(50), dp(300)), true
+        ).apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFFFFFFFF.toInt()))
+            elevation = dp(6).toFloat()
+            isOutsideTouchable = true
+            inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+        }
+        entries.forEach { entry ->
+            val id = entry.optString("id")
+            val name = entry.optString("name", "সংরক্ষিত হিসাব")
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(if (id == activeLedgerId) 0xFFF1F6F2.toInt() else 0xFFFFFFFF.toInt())
+            }
+            val label = TextView(this).apply {
+                text = name
+                textSize = 17f
+                setTextColor(0xFF171717.toInt())
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setPadding(dp(12), 0, dp(4), 0)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setOnClickListener {
+                    popup.dismiss()
+                    if (id != activeLedgerId) switchToLedger(id)
+                }
+            }
+            val delete = TextView(this).apply {
+                text = "×"
+                textSize = 26f
+                gravity = Gravity.CENTER
+                setTextColor(0xFFC62828.toInt())
+                typeface = Typeface.DEFAULT_BOLD
+                contentDescription = "$name মুছুন"
+                isFocusable = true
+                setOnClickListener {
+                    popup.dismiss()
+                    confirmDeleteLedger(id)
+                }
+            }
+            row.addView(label, LinearLayout.LayoutParams(0, dp(50), 1f))
+            row.addView(delete, LinearLayout.LayoutParams(dp(48), dp(50)))
+            list.addView(row, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50)
+            ))
+        }
+        popup.showAsDropDown(ledgerSpinner)
+    }
+
+    private fun confirmDeleteLedger(targetId: String) {
+        val entry = readLedgerIndex().firstOrNull { it.optString("id") == targetId } ?: return
+        val targetName = entry.optString("name", "হিসাব")
+        val month = entry.optInt("month", activeMonthIndex).coerceIn(0, 11)
+        val year = entry.optString("year", activeYear)
+        val period = "${months[month]} ${toBanglaDigits(year)} ইং"
         AlertDialog.Builder(this)
             .setTitle("হিসাব মুছে ফেলবেন?")
             .setMessage("$targetName ($period) এবং এর সব সারি স্থায়ীভাবে মুছে যাবে। অন্য হিসাব অক্ষত থাকবে।")
             .setNegativeButton("বাতিল", null)
             .setPositiveButton("হ্যাঁ, মুছুন") { _, _ ->
-                if (activeLedgerId == targetId) deleteActiveLedger(targetId)
+                deleteLedger(targetId)
             }
             .show()
     }
 
-    private fun deleteActiveLedger(targetId: String) {
+    private fun deleteLedger(targetId: String) {
         val entries = readLedgerIndex()
-        if (entries.none { it.optString("id") == targetId }) {
+        val target = entries.firstOrNull { it.optString("id") == targetId }
+        if (target == null) {
             toast("হিসাবটি পাওয়া যায়নি")
             return
         }
+        val deletingActive = targetId == activeLedgerId
         val remaining = entries.filterNot { it.optString("id") == targetId }
         val remainingIndex = JSONArray().apply { remaining.forEach { put(it) } }
         val preferences = getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
         val editor = preferences.edit()
             .remove("ledger_data_$targetId")
-            .remove("active_ledger_id")
             .putString("ledger_index_v2", remainingIndex.toString())
 
-        // Remove the old storage copy only when deleting its migrated ledger.
-        if (targetId == "legacy_${activeMonthIndex}_$activeYear") {
-            editor.remove("ledger_${activeMonthIndex}_$activeYear")
+        if (deletingActive) editor.remove("active_ledger_id")
+        val targetMonth = target.optInt("month", -1)
+        val targetYear = target.optString("year")
+        if (targetId == "legacy_${targetMonth}_$targetYear") {
+            editor.remove("ledger_${targetMonth}_$targetYear")
         }
         if (!editor.commit()) {
             toast("হিসাব মুছে ফেলা নিশ্চিত হয়নি")
             return
         }
 
-        // Do not save the deleted page again when replacing it.
-        activeLedgerId = ""
-        val next = remaining.lastOrNull {
-            it.optInt("month", -1) == activeMonthIndex &&
-                it.optString("year") == activeYear
-        }
-        if (next != null) {
-            openLedgerEntry(next)
-            preferences.edit().putString("active_ledger_id", activeLedgerId).apply()
-        } else {
-            createNewLedger()
+        // Deleting another page must not replace or discard the current editor.
+        if (deletingActive) {
+            activeLedgerId = ""
+            val next = remaining.lastOrNull {
+                it.optInt("month", -1) == activeMonthIndex &&
+                    it.optString("year") == activeYear
+            }
+            if (next != null) {
+                openLedgerEntry(next)
+                preferences.edit().putString("active_ledger_id", activeLedgerId).apply()
+            } else {
+                createNewLedger()
+            }
+            renderTable()
         }
         refreshLedgerSpinner()
-        renderTable()
         toast("হিসাবটি মুছে ফেলা হয়েছে")
     }
 
     private fun refreshLedgerSpinner() {
-        val matchingEntries = readLedgerIndex().filter {
-            it.optInt("month", -1) == activeMonthIndex &&
-                it.optString("year") == activeYear
-        }
-
-        ledgerIds = matchingEntries.map { it.optString("id") }.toMutableList()
-        ledgerNames = matchingEntries.map { it.optString("name", "সংরক্ষিত হিসাব") }.toMutableList()
-
-        ledgerSpinner.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_item,
-            ledgerNames
-        ).also {
-            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-
-        val selectedIndex = ledgerIds.indexOf(activeLedgerId)
-        if (selectedIndex >= 0) ledgerSpinner.setSelection(selectedIndex, false)
+        ledgerSpinner.text = "$activeLedgerName  ▾"
+        ledgerSpinner.contentDescription = "$activeLedgerName, হিসাবের তালিকা"
     }
 
     private fun readLedgerIndex(): MutableList<JSONObject> {
