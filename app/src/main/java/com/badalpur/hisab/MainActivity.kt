@@ -64,13 +64,21 @@ class MainActivity : Activity() {
     private var rows = mutableListOf<MutableList<String>>()
     private var activeMonthIndex = 0
     private var activeYear = ""
+    private var ledgerInitialized = false
+    private var unlocked = false
+    private var lockScreen: View? = null
+    private var failedPinAttempts = 0
+    private var retryAfter = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
         configureKeyboardScrolling()
+        showPinLock()
+    }
 
+    private fun initializeLedgerUi() {
         monthSpinner = findViewById(R.id.spMonth)
         yearSpinner = findViewById(R.id.spYear)
         ledgerSpinner = findViewById(R.id.spLedger)
@@ -178,6 +186,90 @@ class MainActivity : Activity() {
             }
         }
 
+    }
+
+    private fun showPinLock() {
+        if (lockScreen != null) return
+        unlocked = false
+        val root = findViewById<android.widget.FrameLayout>(R.id.ledgerRoot)
+        findViewById<ScrollView>(R.id.ledgerPageScroll).visibility = View.GONE
+        val lock = layoutInflater.inflate(R.layout.activity_pin_lock, root, false)
+        val pin = lock.findViewById<EditText>(R.id.pinInput)
+        val error = lock.findViewById<TextView>(R.id.pinError)
+        val submit = lock.findViewById<Button>(R.id.btnUnlock)
+        fun unlock() {
+            if (android.os.SystemClock.elapsedRealtime() < retryAfter) {
+                error.text = "অনেকবার ভুল হয়েছে। ৩০ সেকেন্ড পর চেষ্টা করুন।"
+                return
+            }
+            val value = pin.text.toString().map { ch ->
+                val digit = Character.digit(ch, 10)
+                if (digit >= 0) ('0'.code + digit).toChar() else ch
+            }.joinToString("")
+            if (value.length != 6 || !value.all { it in '0'..'9' }) {
+                error.text = "৬ সংখ্যার পাসওয়ার্ড দিন"
+                return
+            }
+            if (!verifyPin(value)) {
+                failedPinAttempts++
+                pin.text.clear()
+                error.text = "ভুল পাসওয়ার্ড। আবার চেষ্টা করুন।"
+                if (failedPinAttempts >= 5) {
+                    failedPinAttempts = 0
+                    retryAfter = android.os.SystemClock.elapsedRealtime() + 30_000L
+                    error.text = "অনেকবার ভুল হয়েছে। ৩০ সেকেন্ড পর চেষ্টা করুন।"
+                }
+                return
+            }
+            failedPinAttempts = 0
+            retryAfter = 0L
+            val keyboard = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            keyboard.hideSoftInputFromWindow(pin.windowToken, 0)
+            pin.text.clear()
+            root.removeView(lock)
+            lockScreen = null
+            findViewById<ScrollView>(R.id.ledgerPageScroll).visibility = View.VISIBLE
+            unlocked = true
+            if (!ledgerInitialized) {
+                initializeLedgerUi()
+                ledgerInitialized = true
+            }
+        }
+        submit.setOnClickListener { unlock() }
+        pin.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                unlock()
+                true
+            } else false
+        }
+        root.addView(lock)
+        lockScreen = lock
+        lock.isFocusableInTouchMode = true
+        lock.requestFocus()
+    }
+
+    // A fixed offline PIN is a convenience lock, not encrypted ledger storage.
+    // Store a salted verifier rather than the plaintext PIN in source.
+    private fun verifyPin(value: String): Boolean {
+        val salt = "1c9d571f4636f071d83e11f6e7d937dd".chunked(2)
+            .map { it.toInt(16).toByte() }.toByteArray()
+        val expected = "77837c916fd4b0d637c4798d3a215c14666a5d861ae75293ae93cbdfc2b8d886"
+            .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val spec = javax.crypto.spec.PBEKeySpec(value.toCharArray(), salt, 120000, 256)
+        return try {
+            val actual = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(spec).encoded
+            java.security.MessageDigest.isEqual(actual, expected)
+        } catch (_: java.security.GeneralSecurityException) {
+            false
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (unlocked && !isFinishing && !isChangingConfigurations) showPinLock()
     }
 
     // The IME and system bars reduce the real scroll viewport, including
