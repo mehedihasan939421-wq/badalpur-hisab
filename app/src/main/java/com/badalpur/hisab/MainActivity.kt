@@ -53,6 +53,8 @@ class MainActivity : Activity() {
     private lateinit var ledgerSpinner: TextView
     private lateinit var tableContainer: LinearLayout
     private lateinit var totalAmountView: TextView
+    private lateinit var cashierNameInput: EditText
+    private var cashierName = ""
 
     private val headerInputs = mutableListOf<EditText>()
     private val rowInputs = mutableListOf<MutableList<EditText>>()
@@ -84,6 +86,23 @@ class MainActivity : Activity() {
         ledgerSpinner = findViewById(R.id.spLedger)
         tableContainer = findViewById(R.id.tableContainer)
         totalAmountView = findViewById(R.id.tvTotalAmount)
+        cashierNameInput = findViewById(R.id.etCashierName)
+        cashierNameInput.typeface = Typeface.createFromAsset(assets, "fonts/Kalpurush.ttf")
+        findViewById<TextView>(R.id.tvCashierLabel).typeface = cashierNameInput.typeface
+        cashierNameInput.setOnFocusChangeListener { _, focused ->
+            if (focused) revealFocusedCell(cashierNameInput)
+        }
+        cashierNameInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val name = s?.toString()?.trim().orEmpty()
+                if (name != cashierName) {
+                    cashierName = name
+                    markLedgerDirty()
+                }
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
 
         monthSpinner.adapter = ArrayAdapter(
             this,
@@ -405,6 +424,7 @@ class MainActivity : Activity() {
         activeLedgerName = "হিসাব ${toBanglaDigits(number.toString())}"
         activeLedgerId = java.util.UUID.randomUUID().toString()
         columns = defaultColumns()
+        cashierName = ""
         rows = mutableListOf()
         addBlankRows()
         isLedgerSaved = false
@@ -607,6 +627,9 @@ class MainActivity : Activity() {
     }
 
     private fun renderTable() {
+        if (::cashierNameInput.isInitialized && cashierNameInput.text.toString() != cashierName) {
+            cashierNameInput.setText(cashierName)
+        }
         tableContainer.removeAllViews()
         headerInputs.clear()
         rowInputs.clear()
@@ -875,6 +898,9 @@ class MainActivity : Activity() {
 
     private fun collectVisibleData() {
         if (!::tableContainer.isInitialized) return
+        if (::cashierNameInput.isInitialized) {
+            cashierName = cashierNameInput.text.toString().trim()
+        }
 
         columns = headerInputs.map {
             it.text.toString().trim().ifBlank { "নতুন কলাম" }
@@ -931,6 +957,7 @@ class MainActivity : Activity() {
             put("month", activeMonthIndex)
             put("year", activeYear)
             put("saved", saved)
+            put("cashierName", cashierName)
             put("columns", JSONArray(columns))
             put("rows", JSONArray().apply {
                 rows.forEach { put(JSONArray(it)) }
@@ -968,6 +995,7 @@ class MainActivity : Activity() {
         return try {
             val record = JSONObject(raw)
             activeLedgerName = record.optString("name", activeLedgerName)
+            cashierName = record.optString("cashierName", "")
             val savedColumns = record.optJSONArray("columns") ?: JSONArray()
             if (savedColumns.length() > 0) {
                 columns = MutableList(savedColumns.length()) { index ->
@@ -1137,22 +1165,42 @@ class MainActivity : Activity() {
         }
 
         val totalLabel = "মোট টাকা: ${toBanglaDigits(formatAmount(total))} টাকা"
-        val totalCenterX = if (amountColumn >= 0) {
+        val preferredTotalCenter = if (amountColumn >= 0) {
             margin + amountColumn * columnWidth + columnWidth / 2f
         } else {
             logicalWidth / 2f
         }
+
+        // Keep the cashier outside the table, left of the total on the same line.
+        // Reserve disjoint areas so long names and large totals never overlap.
+        val footerY = y + 24f
+        val hasCashier = cashierName.isNotBlank()
+        val cashierWidth = contentWidth * 0.40f
+        val totalLeft = if (hasCashier) margin + cashierWidth + 8f else margin
+        val totalRight = logicalWidth - margin
+        val totalCenterX = preferredTotalCenter.coerceIn(
+            totalLeft + (totalRight - totalLeft) * 0.30f,
+            totalRight - (totalRight - totalLeft) * 0.30f
+        )
+        if (hasCashier) {
+            drawSingleLineFit(
+                canvas,
+                "ক্যাশিয়ার: $cashierName",
+                margin + cashierWidth / 2f,
+                footerY,
+                cashierWidth - 8f,
+                totalPaint,
+                minTextSize = 9f
+            )
+        }
         val totalMaxWidth = (
-            2f * minOf(
-                totalCenterX - margin,
-                logicalWidth - margin - totalCenterX
-            ) - 12f
+            2f * minOf(totalCenterX - totalLeft, totalRight - totalCenterX) - 8f
         ).coerceAtLeast(40f)
         drawSingleLineFit(
             canvas,
             totalLabel,
             totalCenterX,
-            y + 24f,
+            footerY,
             totalMaxWidth,
             totalPaint,
             minTextSize = 9f
