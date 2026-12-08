@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -30,6 +31,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -63,7 +67,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
+        configureKeyboardScrolling()
 
         monthSpinner = findViewById(R.id.spMonth)
         yearSpinner = findViewById(R.id.spYear)
@@ -172,6 +178,51 @@ class MainActivity : Activity() {
             }
         }
 
+    }
+
+    // The IME and system bars reduce the real scroll viewport, including
+    // on Android 15+ where edge-to-edge is enforced.
+    private fun configureKeyboardScrolling() {
+        val root = findViewById<View>(R.id.ledgerRoot)
+        val page = findViewById<ScrollView>(R.id.ledgerPageScroll)
+        WindowCompat.getInsetsController(window, root).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val left = maxOf(bars.left, ime.left)
+            val top = maxOf(bars.top, ime.top)
+            val right = maxOf(bars.right, ime.right)
+            val bottom = maxOf(bars.bottom, ime.bottom)
+            if (view.paddingLeft != left || view.paddingTop != top ||
+                view.paddingRight != right || view.paddingBottom != bottom
+            ) {
+                view.setPadding(left, top, right, bottom)
+            }
+            WindowInsetsCompat.CONSUMED
+        }
+        page.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            // Once the keyboard has shrunk the viewport, bring the active
+            // cell into view. Manual scrolling remains available everywhere.
+            if (bottom - top < oldBottom - oldTop) {
+                (currentFocus as? EditText)?.let { revealFocusedCell(it) }
+            }
+        }
+        ViewCompat.requestApplyInsets(root)
+    }
+
+    private fun revealFocusedCell(field: EditText) {
+        field.post {
+            if (field.hasFocus() && field.isAttachedToWindow) {
+                field.requestRectangleOnScreen(
+                    Rect(0, 0, field.width, field.height), false
+                )
+            }
+        }
     }
 
     override fun onPause() {
@@ -506,6 +557,9 @@ class MainActivity : Activity() {
                 setPadding(dp(6), dp(3), dp(5), 0)
                 background = null
             }
+            titleInput.setOnFocusChangeListener { _, focused ->
+                if (focused) revealFocusedCell(titleInput)
+            }
             titleInput.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -564,6 +618,9 @@ class MainActivity : Activity() {
                     background = cellBackground(0xFFFFFFFF.toInt())
                 }
 
+                field.setOnFocusChangeListener { _, focused ->
+                    if (focused) revealFocusedCell(field)
+                }
                 field.addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
