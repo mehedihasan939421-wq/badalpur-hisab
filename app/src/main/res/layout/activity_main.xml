@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/ledgerRoot"
+    android:focusableInTouchMode="true"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#FFFFFF">
@@ -28,7 +29,7 @@
             android:gravity="center"
             android:text="বদলপুর কান্দাপাড়া সমাজসেবক সংগঠন"
             android:textColor="#171717"
-            android:textSize="20sp"
+            android:textSize="19sp"
             android:textStyle="bold"
             android:paddingBottom="14dp" />
 
@@ -116,14 +117,24 @@
 
             <Button
                 android:id="@+id/btnNewLedger"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:layout_height="46dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/bg_outline_button"
                 android:text="+ নতুন হিসাব"
                 android:textAllCaps="false"
                 android:textColor="#171717"
-                android:textSize="14sp" />
+                android:textSize="14sp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:maxLines="2"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="10sp"
+                android:autoSizeMaxTextSize="14sp"
+                android:autoSizeStepGranularity="1sp" />
         </LinearLayout>
 
         <HorizontalScrollView
@@ -212,7 +223,26 @@
             android:text="+ সারি যোগ করুন"
             android:textAllCaps="false"
             android:textColor="#171717"
-            android:textSize="16sp" />
+            android:textSize="16sp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:maxLines="2"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="10sp"
+                android:autoSizeMaxTextSize="16sp"
+                android:autoSizeStepGranularity="1sp" />
+
+        <TextView
+            android:id="@+id/tvSaveStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingTop="6dp"
+            android:text="অটো সেভ চালু"
+            android:textColor="#086B3D"
+            android:textSize="13sp" />
 
         <Button
             android:id="@+id/btnSave"
@@ -223,7 +253,16 @@
             android:text="সেভ করুন"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="17sp" />
+            android:textSize="17sp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:maxLines="2"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="10sp"
+                android:autoSizeMaxTextSize="17sp"
+                android:autoSizeStepGranularity="1sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -241,7 +280,16 @@
                 android:text="PNG ডাউনলোড"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:textSize="16sp" />
+                android:textSize="16sp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:maxLines="2"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="10sp"
+                android:autoSizeMaxTextSize="16sp"
+                android:autoSizeStepGranularity="1sp" />
 
             <Button
                 android:id="@+id/btnShare"
@@ -253,7 +301,16 @@
                 android:text="PNG শেয়ার"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:textSize="16sp" />
+                android:textSize="16sp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:maxLines="2"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="10sp"
+                android:autoSizeMaxTextSize="16sp"
+                android:autoSizeStepGranularity="1sp" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

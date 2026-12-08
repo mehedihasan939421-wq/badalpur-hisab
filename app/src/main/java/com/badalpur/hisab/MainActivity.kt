@@ -66,6 +66,9 @@ class MainActivity : Activity() {
     private var rows = mutableListOf<MutableList<String>>()
     private var activeMonthIndex = 0
     private var activeYear = ""
+    private var renderingLedger = false
+    private var hasUnsavedChanges = false
+    private lateinit var saveStatus: TextView
     private var ledgerInitialized = false
     private var unlocked = false
     private var lockScreen: View? = null
@@ -86,6 +89,7 @@ class MainActivity : Activity() {
         ledgerSpinner = findViewById(R.id.spLedger)
         tableContainer = findViewById(R.id.tableContainer)
         totalAmountView = findViewById(R.id.tvTotalAmount)
+        saveStatus = findViewById(R.id.tvSaveStatus)
         cashierNameInput = findViewById(R.id.etCashierName)
         cashierNameInput.typeface = Typeface.createFromAsset(assets, "fonts/Kalpurush.ttf")
         findViewById<TextView>(R.id.tvCashierLabel).typeface = cashierNameInput.typeface
@@ -99,6 +103,7 @@ class MainActivity : Activity() {
                 if (name != cashierName) {
                     cashierName = name
                     markLedgerDirty()
+                    autoSaveVisibleLedger()
                 }
             }
             override fun afterTextChanged(s: Editable?) = Unit
@@ -137,22 +142,25 @@ class MainActivity : Activity() {
             rows.add(newBlankRow())
             markLedgerDirty()
             renderTable()
+            autoSaveVisibleLedger()
         }
 
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             collectVisibleData()
-            saveLedger()
-            renderTable()
-            toast("এই হিসাব সেভ হয়েছে")
+            if (saveLedger()) {
+                renderTable()
+                toast("এই হিসাব সেভ হয়েছে")
+            }
         }
 
         findViewById<Button>(R.id.btnNewLedger).setOnClickListener {
             collectVisibleData()
-            saveLedger()
-            createNewLedger()
-            refreshLedgerSpinner()
-            renderTable()
-            toast("নতুন হিসাব খোলা হয়েছে। আগের হিসাব সংরক্ষিত আছে।")
+            if (saveLedger()) {
+                createNewLedger()
+                refreshLedgerSpinner()
+                renderTable()
+                toast("নতুন হিসাব খোলা হয়েছে। আগের হিসাব সংরক্ষিত আছে।")
+            }
         }
 
         ledgerSpinner.setOnClickListener { showLedgerMenu() }
@@ -252,6 +260,9 @@ class MainActivity : Activity() {
             if (!ledgerInitialized) {
                 initializeLedgerUi()
                 ledgerInitialized = true
+                root.requestFocus()
+                val page = findViewById<ScrollView>(R.id.ledgerPageScroll)
+                page.post { page.scrollTo(0, 0) }
             }
         }
         submit.setOnClickListener { unlock() }
@@ -337,16 +348,19 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        if (::tableContainer.isInitialized && activeLedgerId.isNotBlank()) {
-            collectVisibleData()
-            persistLedgerRecord(saved = isLedgerSaved)
+        if (ledgerInitialized && hasUnsavedChanges && activeLedgerId.isNotBlank()) {
+            autoSaveVisibleLedger()
         }
         super.onPause()
     }
 
     private fun switchLedger(monthIndex: Int, year: String) {
         collectVisibleData()
-        saveLedger()
+        if (!saveLedger()) {
+            monthSpinner.setSelection(activeMonthIndex)
+            yearSpinner.setSelection(yearOptions.indexOf(activeYear).coerceAtLeast(0))
+            return
+        }
 
         activeMonthIndex = monthIndex
         activeYear = year
@@ -369,7 +383,7 @@ class MainActivity : Activity() {
 
     private fun switchToLedger(ledgerId: String) {
         collectVisibleData()
-        saveLedger()
+        if (!saveLedger()) return
 
         val entry = readLedgerIndex().firstOrNull {
             it.optString("id") == ledgerId
@@ -522,6 +536,10 @@ class MainActivity : Activity() {
             return
         }
         val deletingActive = targetId == activeLedgerId
+        if (!deletingActive && hasUnsavedChanges) {
+            autoSaveVisibleLedger()
+            if (hasUnsavedChanges) return
+        }
         val remaining = entries.filterNot { it.optString("id") == targetId }
         val remainingIndex = JSONArray().apply { remaining.forEach { put(it) } }
         val preferences = getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
@@ -565,17 +583,40 @@ class MainActivity : Activity() {
     }
 
     private fun readLedgerIndex(): MutableList<JSONObject> {
-        val raw = getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
-            .getString("ledger_index_v2", null) ?: return mutableListOf()
-
-        return try {
-            val array = JSONArray(raw)
-            MutableList(array.length()) { index ->
-                array.optJSONObject(index) ?: JSONObject()
-            }.filter { it.optString("id").isNotBlank() }.toMutableList()
-        } catch (_: Exception) {
-            mutableListOf()
+        val preferences = getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
+        val entries = linkedMapOf<String, JSONObject>()
+        val raw = preferences.getString("ledger_index_v2", null)
+        if (raw != null) {
+            try {
+                val array = JSONArray(raw)
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val id = item.optString("id")
+                    if (id.isNotBlank()) entries[id] = item
+                }
+            } catch (_: Exception) {
+                // Recover metadata below from individual intact saved records.
+            }
         }
+        for ((key, value) in preferences.all) {
+            if (!key.startsWith("ledger_data_") || value !is String) continue
+            val id = key.removePrefix("ledger_data_")
+            if (entries.containsKey(id)) continue
+            try {
+                val record = JSONObject(value)
+                val month = record.optInt("month", -1)
+                val year = record.optString("year")
+                if (month !in 0..11 || year !in yearOptions) continue
+                entries[id] = JSONObject()
+                    .put("id", id)
+                    .put("name", record.optString("name", "সংরক্ষিত হিসাব"))
+                    .put("month", month)
+                    .put("year", year)
+            } catch (_: Exception) {
+                // Never remove unreadable records automatically.
+            }
+        }
+        return entries.values.toMutableList()
     }
 
     private fun writeLedgerIndex(entries: List<JSONObject>) {
@@ -627,6 +668,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderTable() {
+        renderingLedger = true
         if (::cashierNameInput.isInitialized && cashierNameInput.text.toString() != cashierName) {
             cashierNameInput.setText(cashierName)
         }
@@ -637,10 +679,15 @@ class MainActivity : Activity() {
 
         // Keep each table cell wide; the HorizontalScrollView lets the
         // user move across columns on narrow phone screens.
-        val deleteColumnWidth = dp(52)
-        val columnWidth = dp(168)
-        val headerHeight = dp(70)
-        val rowHeight = dp(66)
+        val deleteColumnWidth = dp(48)
+        val root = findViewById<View>(R.id.ledgerRoot)
+        val available = (root.width - root.paddingLeft - root.paddingRight - dp(20))
+            .takeIf { it > 0 } ?: dp(resources.configuration.screenWidthDp - 20)
+        val columnWidth = ((available - deleteColumnWidth) / columns.size.coerceAtLeast(1))
+            .coerceIn(dp(140), dp(220))
+        val fontScale = resources.configuration.fontScale.coerceAtLeast(1f)
+        val headerHeight = (dp(60) * fontScale).toInt()
+        val rowHeight = (dp(56) * fontScale).toInt()
         val tableWidth = columnWidth * columns.size.coerceAtLeast(1) + deleteColumnWidth
         tableContainer.layoutParams = tableContainer.layoutParams.apply {
             width = tableWidth
@@ -679,6 +726,7 @@ class MainActivity : Activity() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     markLedgerDirty()
+                    autoSaveVisibleLedger()
                 }
                 override fun afterTextChanged(s: Editable?) = Unit
             })
@@ -740,7 +788,7 @@ class MainActivity : Activity() {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                         markLedgerDirty()
-                        updateTotalAmount()
+                        autoSaveVisibleLedger()
                     }
                     override fun afterTextChanged(s: Editable?) = Unit
                 })
@@ -771,6 +819,8 @@ class MainActivity : Activity() {
                 minimumHeight = 0
                 setPadding(0, 0, 0, 0)
                 visibility = View.VISIBLE
+                isEnabled = !isLedgerSaved
+                contentDescription = "সারি মুছুন"
                 setOnClickListener { confirmDeleteRow(rowIndex) }
             }
             rowDeleteButtons.add(deleteButton)
@@ -787,6 +837,8 @@ class MainActivity : Activity() {
         }
 
         updateTotalAmount()
+        renderingLedger = false
+        updateSaveStatus()
     }
 
     private fun confirmDeleteRow(rowIndex: Int) {
@@ -797,11 +849,15 @@ class MainActivity : Activity() {
             .setPositiveButton("হ্যাঁ, মুছুন") { _, _ ->
                 collectVisibleData()
                 if (rowIndex in rows.indices) {
-                    rows.removeAt(rowIndex)
+                    val removed = rows.removeAt(rowIndex)
                     markLedgerDirty()
-                    renderTable()
-                    persistLedgerRecord(saved = false)
-                    toast("সারিটি মুছে ফেলা হয়েছে")
+                    if (persistLedgerRecord(saved = false)) {
+                        renderTable()
+                        toast("সারিটি মুছে ফেলা হয়েছে")
+                    } else {
+                        rows.add(rowIndex, removed)
+                        renderTable()
+                    }
                 }
             }
             .show()
@@ -939,18 +995,32 @@ class MainActivity : Activity() {
     private fun ledgerKey(): String = "ledger_${activeMonthIndex}_$activeYear"
 
     private fun markLedgerDirty() {
+        if (renderingLedger) return
+        hasUnsavedChanges = true
         isLedgerSaved = false
-        rowDeleteButtons.forEach { it.text = "×" }
+        rowDeleteButtons.forEach {
+            it.text = "×"
+            it.isEnabled = true
+        }
     }
 
-    private fun saveLedger() {
-        persistLedgerRecord(saved = true)
+    private fun updateSaveStatus() {
+        if (::saveStatus.isInitialized) {
+            saveStatus.text = if (hasUnsavedChanges) "সেভ হয়নি — আবার সেভ করুন" else "✓ তথ্য স্বয়ংক্রিয়ভাবে সেভ হয়েছে"
+            saveStatus.setTextColor(if (hasUnsavedChanges) 0xFFB91C1C.toInt() else 0xFF086B3D.toInt())
+        }
     }
 
-    private fun persistLedgerRecord(saved: Boolean) {
-        if (activeLedgerId.isBlank()) return
+    private fun autoSaveVisibleLedger() {
+        if (renderingLedger || activeLedgerId.isBlank()) return
+        collectVisibleData()
+        persistLedgerRecord(saved = isLedgerSaved)
+    }
 
-        isLedgerSaved = saved
+    private fun saveLedger(): Boolean = persistLedgerRecord(saved = true)
+
+    private fun persistLedgerRecord(saved: Boolean): Boolean {
+        if (activeLedgerId.isBlank()) return false
         val record = JSONObject().apply {
             put("id", activeLedgerId)
             put("name", activeLedgerName)
@@ -963,28 +1033,26 @@ class MainActivity : Activity() {
                 rows.forEach { put(JSONArray(it)) }
             })
         }
-
         val preferences = getSharedPreferences("badalpur_hisab", MODE_PRIVATE)
-        preferences.edit()
-            .putString("ledger_data_$activeLedgerId", record.toString())
-            .putString("active_ledger_id", activeLedgerId)
-            .apply()
-
         val entries = readLedgerIndex()
         val metadata = JSONObject()
             .put("id", activeLedgerId)
             .put("name", activeLedgerName)
             .put("month", activeMonthIndex)
             .put("year", activeYear)
-        val existingIndex = entries.indexOfFirst {
-            it.optString("id") == activeLedgerId
-        }
-        if (existingIndex >= 0) {
-            entries[existingIndex] = metadata
-        } else {
-            entries.add(metadata)
-        }
-        writeLedgerIndex(entries)
+        val existingIndex = entries.indexOfFirst { it.optString("id") == activeLedgerId }
+        if (existingIndex >= 0) entries[existingIndex] = metadata else entries.add(metadata)
+        val index = JSONArray().apply { entries.forEach { put(it) } }
+        // Persist data and its index in a single transaction on each edit.
+        val ok = preferences.edit()
+            .putString("ledger_data_$activeLedgerId", record.toString())
+            .putString("active_ledger_id", activeLedgerId)
+            .putString("ledger_index_v2", index.toString())
+            .commit()
+        hasUnsavedChanges = !ok
+        if (ok) isLedgerSaved = saved
+        updateSaveStatus()
+        return ok
     }
 
     private fun restoreLedger(): Boolean {
@@ -1015,6 +1083,7 @@ class MainActivity : Activity() {
             }
             if (rows.isEmpty()) addBlankRows()
             isLedgerSaved = record.optBoolean("saved", true)
+            hasUnsavedChanges = false
             true
         } catch (_: Exception) {
             false
