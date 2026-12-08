@@ -1,0 +1,45 @@
+name: Publish public APK
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-samajsebok
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_RUN: "48134409887"
+      SOURCE_SHA: "1c9f646690e4b9e22c8618f3518ff71ff10957d3"
+      RELEASE_TAG: "samajsebok-v1.0.0"
+    steps:
+      - name: Download verified successful build
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh run view "$SOURCE_RUN" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$SOURCE_RUN" --json headSha --jq .headSha)" = "$SOURCE_SHA"
+          gh run download "$SOURCE_RUN" -n badalpur-hisab-debug-apk -D dist
+          mv dist/app-debug.apk dist/Samajsebok.apk
+          test -s dist/Samajsebok.apk
+      - name: Publish APK for public direct download
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/Samajsebok.apk --clobber
+          else
+            gh release create "$RELEASE_TAG" dist/Samajsebok.apk --target "$SOURCE_SHA" --title "সমাজসেবক 1.0.0" --notes "Android 8.0+. Debug-signed APK with automatic ledger saving, manual save and PNG export."
+          fi
+          gh release view "$RELEASE_TAG" --json url,assets
