@@ -366,12 +366,12 @@ class MainActivity : Activity() {
         rowInputs.clear()
         rowDeleteButtons.clear()
 
-        val availableWidth = resources.displayMetrics.widthPixels - dp(20)
-        val deleteColumnWidth = dp(42)
-        val columnWidth = maxOf(
-            dp(72),
-            (availableWidth - deleteColumnWidth) / columns.size.coerceAtLeast(1)
-        )
+        // Keep each table cell wide; the HorizontalScrollView lets the
+        // user move across columns on narrow phone screens.
+        val deleteColumnWidth = dp(52)
+        val columnWidth = dp(168)
+        val headerHeight = dp(70)
+        val rowHeight = dp(66)
         val tableWidth = columnWidth * columns.size.coerceAtLeast(1) + deleteColumnWidth
         tableContainer.layoutParams = tableContainer.layoutParams.apply {
             width = tableWidth
@@ -422,7 +422,7 @@ class MainActivity : Activity() {
 
             headerRow.addView(
                 headerCell,
-                LinearLayout.LayoutParams(columnWidth, dp(60))
+                LinearLayout.LayoutParams(columnWidth, headerHeight)
             )
         }
 
@@ -433,11 +433,11 @@ class MainActivity : Activity() {
         }
         headerRow.addView(
             actionHeader,
-            LinearLayout.LayoutParams(deleteColumnWidth, dp(60))
+            LinearLayout.LayoutParams(deleteColumnWidth, headerHeight)
         )
         tableContainer.addView(
             headerRow,
-            LinearLayout.LayoutParams(tableWidth, dp(60))
+            LinearLayout.LayoutParams(tableWidth, headerHeight)
         )
 
         rows.forEachIndexed { rowIndex, values ->
@@ -453,9 +453,10 @@ class MainActivity : Activity() {
                     textSize = 16f
                     setTextColor(0xFF171717.toInt())
                     setHintTextColor(0xFF888888.toInt())
-                    setPadding(dp(6), 0, dp(5), 0)
-                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), 0, dp(8), 0)
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
                     setSingleLine(true)
+                    setHorizontallyScrolling(true)
                     inputType = InputType.TYPE_CLASS_TEXT
                     background = cellBackground(0xFFFFFFFF.toInt())
                 }
@@ -479,7 +480,7 @@ class MainActivity : Activity() {
                 inputs.add(field)
                 rowLayout.addView(
                     field,
-                    LinearLayout.LayoutParams(columnWidth, dp(52))
+                    LinearLayout.LayoutParams(columnWidth, rowHeight)
                 )
             }
 
@@ -500,13 +501,13 @@ class MainActivity : Activity() {
             rowDeleteButtons.add(deleteButton)
             rowLayout.addView(
                 deleteButton,
-                LinearLayout.LayoutParams(deleteColumnWidth, dp(52))
+                LinearLayout.LayoutParams(deleteColumnWidth, rowHeight)
             )
 
             rowInputs.add(inputs)
             tableContainer.addView(
                 rowLayout,
-                LinearLayout.LayoutParams(tableWidth, dp(52))
+                LinearLayout.LayoutParams(tableWidth, rowHeight)
             )
         }
 
@@ -564,7 +565,16 @@ class MainActivity : Activity() {
     }
 
     private fun showDatePicker(field: EditText) {
-        val calendar = Calendar.getInstance()
+        val selectedYear = activeYear.toIntOrNull()
+            ?: Calendar.getInstance().get(Calendar.YEAR)
+
+        // The date picker always opens in the month and year selected above.
+        val calendar = Calendar.getInstance().apply {
+            set(Calendar.YEAR, selectedYear)
+            set(Calendar.MONTH, activeMonthIndex)
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+
         val normalized = field.text.toString().map { character ->
             when {
                 character in '০'..'৯' -> ('0'.code + character.code - '০'.code).toChar()
@@ -572,19 +582,19 @@ class MainActivity : Activity() {
                 else -> character
             }
         }.joinToString("")
+
         val parts = normalized.split("/", "-", ".")
         if (parts.size == 3) {
             val day = parts[0].toIntOrNull()
-            val month = parts[1].toIntOrNull()
-            val year = parts[2].toIntOrNull()
-            if (day != null && month != null && year != null &&
-                month in 1..12 && day in 1..31 && year in 1900..2100
-            ) {
-                calendar.set(year, month - 1, day)
+            if (day != null && day in 1..31) {
+                calendar.set(
+                    Calendar.DAY_OF_MONTH,
+                    day.coerceAtMost(calendar.getActualMaximum(Calendar.DAY_OF_MONTH))
+                )
             }
         }
 
-        DatePickerDialog(
+        val dialog = DatePickerDialog(
             this,
             { _, year, month, day ->
                 val selected = Calendar.getInstance().apply {
@@ -595,7 +605,20 @@ class MainActivity : Activity() {
             calendar.get(Calendar.YEAR),
             calendar.get(Calendar.MONTH),
             calendar.get(Calendar.DAY_OF_MONTH)
-        ).show()
+        )
+
+        val monthStart = Calendar.getInstance().apply {
+            set(selectedYear, activeMonthIndex, 1, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val monthEnd = Calendar.getInstance().apply {
+            set(selectedYear, activeMonthIndex, 1, 23, 59, 59)
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+            set(Calendar.MILLISECOND, 999)
+        }
+        dialog.datePicker.minDate = monthStart.timeInMillis
+        dialog.datePicker.maxDate = monthEnd.timeInMillis
+        dialog.show()
     }
 
     private fun collectVisibleData() {
